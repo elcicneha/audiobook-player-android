@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- SYS-07: Foreground service for media playback (Android 14+ requires explicit type permission) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <!-- Notification posting on Android 13+ for the persistent media notification -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
+        android:name=".MusicApp"
         android:label="@string/app_name"
-        android:theme="@style/Theme.Music">
+        android:theme="@style/Theme.Music"
+        android:allowBackup="false"
+        tools:targetApi="36">
+
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -12,6 +24,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            SYS-07 placeholder: PlaybackService is implemented in Phase 2 as a
+            MediaSessionService subclass. Declared here so the manifest reflects
+            the final FGS surface from day one. The class file does not need to
+            exist for AAPT to accept the manifest, but Phase 2 will fail to
+            launch the service until the class is created — that is intended.
+        -->
+        <service
+            android:name=".playback.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>
