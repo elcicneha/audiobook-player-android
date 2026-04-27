@@ -1,0 +1,31 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Kotlin compiler caches
+.kotlin/
+
+# Local environment — machine-specific SDK path, never commit
+local.properties
+
+# Android build outputs / signing
+*.apk
+*.aab
+*.ap_
+*.dex
+*.keystore
+*.jks
+captures/
+
+# IDE / editor (not in use here, but in case anyone opens the project)
+.idea/
+*.iml
+.vscode/
+.fleet/
+
+# macOS
+.DS_Store
+
+# Claude Code workspace state
+.claude/
