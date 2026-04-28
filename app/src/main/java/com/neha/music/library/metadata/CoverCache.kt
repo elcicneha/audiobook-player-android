@@ -6,6 +6,10 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Stable, filesystem-safe cache key for the embedded art of a chapter. */
+fun coverKeyForChapter(chapterUri: String): String =
+    "ch_" + Integer.toHexString(chapterUri.hashCode())
+
 /**
  * Filesystem-backed store for embedded cover art bytes extracted by
  * [MetadataExtractor]. Covers live under `cacheDir/covers/<bookKey>.jpg` so

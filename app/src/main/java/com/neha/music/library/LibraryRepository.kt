@@ -11,7 +11,9 @@ import com.neha.music.data.entity.FolderEntity
 import com.neha.music.data.entity.LibraryItemEntity
 import com.neha.music.library.metadata.AudioMetadata
 import com.neha.music.library.metadata.CoverCache
+import com.neha.music.library.metadata.coverKeyForChapter
 import com.neha.music.library.scan.NaturalOrderComparator
+import java.io.File
 import com.neha.music.library.scan.ScannedChapter
 import com.neha.music.library.scan.ScannedFolder
 import javax.inject.Inject
@@ -63,7 +65,7 @@ class LibraryRepository @Inject constructor(
         db.withTransaction { chapterDao.upsertAll(entities) }
         for ((c, m) in rows) {
             val art = m.embeddedArt ?: continue
-            runCatching { coverCache.writeCover(coverKeyFor(c.uri.toString()), art) }
+            runCatching { coverCache.writeCover(coverKeyForChapter(c.uri.toString()), art) }
         }
     }
 
@@ -98,19 +100,64 @@ class LibraryRepository @Inject constructor(
         val chaptersFlow: Flow<List<ChapterEntity>> =
             if (parent == null) flowOf(emptyList())
             else chapterDao.observeDirectChapters(parent)
+        val itemsFlow = libraryItemDao.observeAll()
 
-        return combine(foldersFlow, chaptersFlow) { folders, chapters ->
+        return combine(foldersFlow, chaptersFlow, itemsFlow) { folders, chapters, items ->
             val ordered = chapters.sortedWith(
                 compareBy<ChapterEntity> { it.discNumber ?: Int.MAX_VALUE }
                     .thenBy { it.trackNumber ?: Int.MAX_VALUE }
                     .thenBy(NaturalOrderComparator) { it.displayName }
             )
-            folders.map { TreeNode.Folder(it.folderUri, it.displayName, it.hasDirectAudio) } +
-                ordered.map { TreeNode.Chapter(it.uri, it.displayName, it.durationMs) }
+            // (sourceType, sourceKey) → coverOverrideUri lookup
+            val overrideByKey = items
+                .filter { it.sourceType == "FOLDER" && it.coverOverrideUri != null }
+                .associate { it.sourceKey to it.coverOverrideUri!! }
+
+            val folderNodes = folders.map { f ->
+                val embeddedCover = if (f.hasDirectAudio) {
+                    pickFolderCoverPath(f.folderUri)
+                } else null
+                TreeNode.Folder(
+                    folderUri = f.folderUri,
+                    displayName = f.displayName,
+                    hasDirectAudio = f.hasDirectAudio,
+                    coverOverrideUri = overrideByKey[f.folderUri],
+                    coverPath = embeddedCover,
+                )
+            }
+            val chapterNodes = ordered.map { c ->
+                TreeNode.Chapter(
+                    chapterUri = c.uri,
+                    displayName = c.displayName,
+                    durationMs = c.durationMs,
+                    coverPath = existingCoverPath(c.uri),
+                )
+            }
+            folderNodes + chapterNodes
         }
             .distinctUntilChanged()
             .conflate()
             .flowOn(Dispatchers.Default)
+    }
+
+    /** First direct chapter under [folderUri] whose embedded-art file exists on disk. */
+    private suspend fun pickFolderCoverPath(folderUri: String): String? {
+        val chapters = chapterDao.listDirectChapters(folderUri)
+            .sortedWith(
+                compareBy<ChapterEntity> { it.discNumber ?: Int.MAX_VALUE }
+                    .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+                    .thenBy(NaturalOrderComparator) { it.displayName }
+            )
+        for (c in chapters) {
+            val p = existingCoverPath(c.uri)
+            if (p != null) return p
+        }
+        return null
+    }
+
+    private fun existingCoverPath(chapterUri: String): String? {
+        val p = coverCache.pathFor(coverKeyForChapter(chapterUri))
+        return if (File(p).exists()) p else null
     }
 
     fun observeAlbums(): Flow<List<AlbumGroup>> =
@@ -179,8 +226,4 @@ class LibraryRepository @Inject constructor(
         folderDao.markFoldersWithDirectAudio(folderUris)
     }
 
-    // ----- Helpers -----------------------------------------------------------------------
-
-    private fun coverKeyFor(chapterUri: String): String =
-        "ch_" + Integer.toHexString(chapterUri.hashCode())
 }

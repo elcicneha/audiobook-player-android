@@ -6,9 +6,8 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -35,10 +35,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import coil3.compose.AsyncImage
 import com.neha.music.library.ScanState
 import com.neha.music.library.TreeNode
 import java.io.File
@@ -48,7 +51,6 @@ private fun colorFromSeed(seed: Int): Color {
     return Color.hsv(hue, 0.55f, 0.75f)
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     onOpenPlayer: () -> Unit,
@@ -168,7 +170,7 @@ fun LibraryScreen(
                             is TreeNode.Folder -> FolderRow(
                                 node = node,
                                 onClick = { viewModel.navigateInto(node.folderUri) },
-                                onLongPress = {
+                                onPickCover = {
                                     selectedFolderForCover.value = node.folderUri to node.displayName
                                     pickImageLauncher.launch(
                                         PickVisualMediaRequest(
@@ -189,25 +191,49 @@ fun LibraryScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CoverArt(
+    overrideUri: String?,
+    coverPath: String?,
+    fallbackSeed: Int,
+    modifier: Modifier = Modifier,
+) {
+    val source: Any? = overrideUri ?: coverPath?.let { File(it) }
+    if (source != null) {
+        AsyncImage(
+            model = source,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(RoundedCornerShape(4.dp)),
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(colorFromSeed(fallbackSeed)),
+        )
+    }
+}
+
 @Composable
 private fun FolderRow(
     node: TreeNode.Folder,
     onClick: () -> Unit,
-    onLongPress: () -> Unit,
+    onPickCover: () -> Unit,
     onPlay: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+            .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(colorFromSeed(node.folderUri.hashCode()))
+        CoverArt(
+            overrideUri = node.coverOverrideUri,
+            coverPath = node.coverPath,
+            fallbackSeed = node.folderUri.hashCode(),
+            modifier = Modifier.size(40.dp),
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -217,6 +243,7 @@ private fun FolderRow(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        TextButton(onClick = onPickCover) { Text("Cover") }
         if (node.hasDirectAudio) {
             TextButton(onClick = onPlay) { Text("Play") }
         }
@@ -229,10 +256,11 @@ private fun ChapterRow(node: TreeNode.Chapter) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+        CoverArt(
+            overrideUri = null,
+            coverPath = node.coverPath,
+            fallbackSeed = node.chapterUri.hashCode(),
+            modifier = Modifier.size(40.dp),
         )
         Spacer(Modifier.width(12.dp))
         Column {
