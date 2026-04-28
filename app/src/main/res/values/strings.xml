@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Music</string>
+
+    <!-- Notification channel name shown in system settings for the persistent
+         media-playback notification posted by PlaybackService. -->
+    <string name="playback_notification_channel_name">Playback</string>
 </resources>
