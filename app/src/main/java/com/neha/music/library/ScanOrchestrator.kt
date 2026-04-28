@@ -12,7 +12,6 @@ import com.neha.music.library.scan.ScannedChapter
 import com.neha.music.library.scan.TreeScanner
 import com.neha.music.prefs.UserPrefsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
@@ -44,9 +43,6 @@ class ScanOrchestrator @Inject constructor(
     val state: StateFlow<ScanState> = _state.asStateFlow()
     private var currentJob: Job? = null
 
-    // One-shot guard: covers from the v2 schema have stale keys post-migration.
-    private val coverCacheWiped = AtomicBoolean(false)
-
     fun startScanIfConfigured() {
         currentJob = scope.launch {
             mutex.withLock {
@@ -66,15 +62,21 @@ class ScanOrchestrator @Inject constructor(
 
     private suspend fun runScanLocked(rootTreeUri: Uri) {
         try {
-            if (coverCacheWiped.compareAndSet(false, true)) {
-                runCatching { coverCache.clearAll() }
-            }
-            repository.clearScanTables()
+            // Incremental scan: leave existing rows in place so the UI keeps showing the
+            // previous library while we walk the tree. We extract metadata only for chapters
+            // whose (uri, sizeBytes, displayName, parentFolderUri) signature has changed,
+            // and prune rows for URIs that no longer exist on disk at the end.
             _state.value = ScanState.Scanning(0, 0)
 
+            val knownByUri = repository.listAllChapterSignatures()
+            val knownFolderUris = repository.listAllFolderUris().toSet()
+
+            val seenChapterUris = HashSet<String>(knownByUri.size + 64)
+            val seenFolderUris = HashSet<String>(knownFolderUris.size + 64)
             val batch = ArrayList<Pair<ScannedChapter, AudioMetadata>>(BATCH_SIZE)
             var batchStartedAt = System.currentTimeMillis()
             var foundChapters = 0
+            var skippedChapters = 0
 
             suspend fun flushBatch() {
                 if (batch.isEmpty()) return
@@ -87,7 +89,14 @@ class ScanOrchestrator @Inject constructor(
                 when (progress) {
                     is ScanProgress.Started -> { /* no-op */ }
                     is ScanProgress.FolderFound -> {
-                        repository.upsertScannedFolder(progress.folder, hasDirectAudio = false)
+                        val uri = progress.folder.folderUri.toString()
+                        seenFolderUris += uri
+                        if (uri !in knownFolderUris) {
+                            // New folder — write a placeholder row; hasDirectAudio is fixed up
+                            // at completion. Existing folder rows are left untouched so the
+                            // UI doesn't lose hasDirectAudio mid-scan.
+                            repository.upsertScannedFolder(progress.folder, hasDirectAudio = false)
+                        }
                     }
                     is ScanProgress.FolderCoverFound -> {
                         runCatching {
@@ -98,17 +107,43 @@ class ScanOrchestrator @Inject constructor(
                         }
                     }
                     is ScanProgress.ChapterFound -> {
-                        val meta = withContext(io) { metadataExtractor.extract(progress.chapter.uri) }
-                        batch += progress.chapter to meta
+                        val ch = progress.chapter
+                        val uriStr = ch.uri.toString()
+                        seenChapterUris += uriStr
                         foundChapters = progress.totalSoFar
-                        val now = System.currentTimeMillis()
-                        if (batch.size >= BATCH_SIZE || (now - batchStartedAt) >= BATCH_FLUSH_MS) {
-                            flushBatch()
-                            _state.value = ScanState.Scanning(foundChapters, 0)
+
+                        val existing = knownByUri[uriStr]
+                        val unchanged = existing != null &&
+                            existing.sizeBytes == ch.sizeBytes &&
+                            existing.displayName == ch.displayName &&
+                            existing.parentFolderUri == ch.parentFolderUri.toString()
+
+                        if (unchanged) {
+                            skippedChapters++
+                        } else {
+                            // New or changed file → run metadata extraction (the slow part).
+                            val meta = withContext(io) { metadataExtractor.extract(ch.uri) }
+                            batch += ch to meta
+                            val now = System.currentTimeMillis()
+                            if (batch.size >= BATCH_SIZE || (now - batchStartedAt) >= BATCH_FLUSH_MS) {
+                                flushBatch()
+                                _state.value = ScanState.Scanning(foundChapters, 0)
+                            }
                         }
                     }
                     is ScanProgress.Completed -> {
                         flushBatch()
+
+                        // Prune rows whose URIs no longer exist on disk.
+                        val orphanedChapters = knownByUri.keys - seenChapterUris
+                        val orphanedFolders = knownFolderUris - seenFolderUris
+                        if (orphanedChapters.isNotEmpty()) {
+                            repository.deleteChaptersByUris(orphanedChapters)
+                        }
+                        if (orphanedFolders.isNotEmpty()) {
+                            repository.deleteFoldersByUris(orphanedFolders)
+                        }
+
                         withContext(io) { fixupHasDirectAudio() }
                         _state.value = ScanState.Completed(progress.chaptersFound)
                     }

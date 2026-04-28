@@ -63,6 +63,7 @@ class LibraryRepository @Inject constructor(
                 artist = m.artist,
                 title = m.title,
                 durationMs = m.durationMs,
+                sizeBytes = c.sizeBytes,
             )
         }
         db.withTransaction { chapterDao.upsertAll(entities) }
@@ -70,6 +71,25 @@ class LibraryRepository @Inject constructor(
             val art = m.embeddedArt ?: continue
             runCatching { coverCache.writeCover(coverKeyForChapter(c.uri.toString()), art) }
         }
+    }
+
+    /** Returns a map of every chapter row keyed by URI — used by the incremental scan. */
+    suspend fun listAllChapterSignatures():
+        Map<String, com.neha.music.data.dao.ChapterSignature> =
+        chapterDao.listAllSignatures().associateBy { it.uri }
+
+    /** Bulk delete chapters whose URIs are no longer present on disk. */
+    suspend fun deleteChaptersByUris(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        // SQLite "expression tree too large" guard: chunk to keep parameter count sane.
+        uris.chunked(500).forEach { chapterDao.deleteByUris(it) }
+    }
+
+    suspend fun listAllFolderUris(): List<String> = folderDao.listAllUris()
+
+    suspend fun deleteFoldersByUris(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        uris.chunked(500).forEach { folderDao.deleteByUris(it) }
     }
 
     suspend fun upsertScannedFolder(folder: ScannedFolder, hasDirectAudio: Boolean = false) {

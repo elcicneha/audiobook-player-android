@@ -15,7 +15,7 @@ import com.neha.music.data.entity.ProgressEntity
 
 @Database(
     entities = [LibraryItemEntity::class, ChapterEntity::class, FolderEntity::class, ProgressEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -57,6 +57,17 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_folders_parentFolderUri` ON `folders` (`parentFolderUri`)")
 
                 db.execSQL("CREATE TABLE IF NOT EXISTS `progress` (`chapterUri` TEXT NOT NULL, `positionMs` INTEGER NOT NULL, `lastSourceType` TEXT, `lastSourceKey` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`chapterUri`))")
+            }
+        }
+
+        /**
+         * v3 → v4: add `sizeBytes` to chapters for cheap incremental-scan freshness checks.
+         * Default 0 so existing rows still validate against the new entity definition; the
+         * first scan after upgrade will overwrite them with real sizes.
+         */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chapters ADD COLUMN sizeBytes INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

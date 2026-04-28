@@ -15,6 +15,14 @@ interface ChapterDao {
     @Query("DELETE FROM chapters")
     suspend fun deleteAll()
 
+    /** Returns the (uri, sizeBytes, displayName, parentFolderUri) tuple for every row. */
+    @Query("SELECT uri, sizeBytes, displayName, parentFolderUri FROM chapters")
+    suspend fun listAllSignatures(): List<ChapterSignature>
+
+    /** Bulk delete by URI. Used by the incremental scan to prune orphans. */
+    @Query("DELETE FROM chapters WHERE uri IN (:uris)")
+    suspend fun deleteByUris(uris: List<String>)
+
     @Query("SELECT * FROM chapters WHERE uri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): ChapterEntity?
 
@@ -55,6 +63,13 @@ interface ChapterDao {
     @Query("SELECT DISTINCT parentFolderUri FROM chapters WHERE parentFolderUri IS NOT NULL")
     suspend fun distinctParentFolderUris(): List<String>
 }
+
+data class ChapterSignature(
+    val uri: String,
+    val sizeBytes: Long,
+    val displayName: String,
+    val parentFolderUri: String,
+)
 
 data class AlbumRow(
     val albumArtist: String,

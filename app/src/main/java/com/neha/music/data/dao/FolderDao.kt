@@ -15,6 +15,12 @@ interface FolderDao {
     @Query("DELETE FROM folders")
     suspend fun deleteAll()
 
+    @Query("SELECT folderUri FROM folders")
+    suspend fun listAllUris(): List<String>
+
+    @Query("DELETE FROM folders WHERE folderUri IN (:uris)")
+    suspend fun deleteByUris(uris: List<String>)
+
     @Query("SELECT * FROM folders WHERE parentFolderUri IS :parent ORDER BY displayName COLLATE NOCASE")
     fun observeChildFolders(parent: String?): Flow<List<FolderEntity>>
 

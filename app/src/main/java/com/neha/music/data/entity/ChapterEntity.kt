@@ -25,4 +25,12 @@ data class ChapterEntity(
     @ColumnInfo("artist") val artist: String?,
     @ColumnInfo("title") val title: String?,
     @ColumnInfo("durationMs") val durationMs: Long,
+    /**
+     * SAF-reported file size from `DocumentsContract.Document.COLUMN_SIZE`. Used by the
+     * incremental scan path to skip metadata extraction when a previously-known chapter's
+     * size hasn't changed (cheapest reliable freshness signal short of a content hash).
+     * Defaults to 0 for rows written by older code paths; first scan after upgrade will
+     * still re-extract those.
+     */
+    @ColumnInfo("sizeBytes", defaultValue = "0") val sizeBytes: Long = 0L,
 )
