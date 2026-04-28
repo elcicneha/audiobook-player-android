@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -42,6 +43,15 @@ class LibraryViewModel @Inject constructor(
     val scanState: StateFlow<ScanState> = scanOrchestrator.state
 
     private val pathStack = MutableStateFlow<List<String?>>(listOf(null))
+
+    init {
+        // Restore the persisted folder path stack on cold start. One-shot read; later
+        // mutations write through navigateInto / navigateUp.
+        viewModelScope.launch {
+            val saved = prefs.flow.first().folderPathStack
+            if (saved.isNotEmpty()) pathStack.value = saved
+        }
+    }
 
     val currentFolder: StateFlow<String?> = pathStack
         .map { it.last() }
@@ -96,18 +106,26 @@ class LibraryViewModel @Inject constructor(
     fun onRootTreePicked(uri: String) {
         viewModelScope.launch {
             prefs.setRootTreeUri(uri)
-            pathStack.value = listOf(null)
+            val resetStack = listOf<String?>(null)
+            pathStack.value = resetStack
+            prefs.setFolderPathStack(resetStack)
             scanOrchestrator.startScan(Uri.parse(uri))
         }
     }
 
     fun navigateInto(folderUri: String) {
-        pathStack.value = pathStack.value + folderUri
+        val next = pathStack.value + folderUri
+        pathStack.value = next
+        viewModelScope.launch { prefs.setFolderPathStack(next) }
     }
 
     fun navigateUp() {
         val s = pathStack.value
-        if (s.size > 1) pathStack.value = s.dropLast(1)
+        if (s.size > 1) {
+            val next = s.dropLast(1)
+            pathStack.value = next
+            viewModelScope.launch { prefs.setFolderPathStack(next) }
+        }
     }
 
     fun setCoverOverrideForFolder(folderUri: String, displayName: String, overrideUri: String?) {

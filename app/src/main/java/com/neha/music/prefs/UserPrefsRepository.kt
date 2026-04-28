@@ -20,8 +20,22 @@ class UserPrefsRepository @Inject constructor(
             rootTreeUri = prefs[UserPrefsKeys.ROOT_TREE_URI],
             libraryViewMode = prefs[UserPrefsKeys.LIBRARY_VIEW_MODE]
                 ?.let { runCatching { LibraryViewMode.valueOf(it) }.getOrNull() }
-                ?: LibraryViewMode.GRID
+                ?: LibraryViewMode.GRID,
+            folderPathStack = prefs[UserPrefsKeys.FOLDER_PATH_STACK]
+                ?.split('\n')
+                ?.map { if (it.isEmpty()) null else it }
+                ?.takeIf { it.isNotEmpty() }
+                ?: listOf(null)
         )
+    }
+
+    suspend fun setFolderPathStack(stack: List<String?>) {
+        dataStore.edit { prefs ->
+            // Newline delimiter is safe — content:// URIs cannot contain '\n'. Empty
+            // string represents the null root marker.
+            prefs[UserPrefsKeys.FOLDER_PATH_STACK] =
+                stack.joinToString("\n") { it ?: "" }
+        }
     }
 
     suspend fun setSkipBackSeconds(seconds: Int) {

@@ -10,4 +10,5 @@ internal object UserPrefsKeys {
     val LAST_BOOK_ID = longPreferencesKey("last_book_id")
     val LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
     val ROOT_TREE_URI = stringPreferencesKey("root_tree_uri")
+    val FOLDER_PATH_STACK = stringPreferencesKey("folder_path_stack")
 }

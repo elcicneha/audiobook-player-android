@@ -3,6 +3,7 @@ package com.neha.music.ui.screens.library
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -70,6 +71,13 @@ fun LibraryScreen(
     val currentFolder by viewModel.currentFolder.collectAsState()
     val viewMode by viewModel.viewMode.collectAsState()
     val recentItems by viewModel.recentItems.collectAsState()
+
+    // System back: pop one level of folder navigation when inside the Folders tab. Disabled
+    // at the SAF tree root and on the Albums tab so back falls through to the host (which
+    // closes the app at the Library screen — correct behavior per Android norms).
+    BackHandler(enabled = canUp && tab == LibraryTab.FOLDERS) {
+        viewModel.navigateUp()
+    }
 
     val selectedFolderForCover = remember { mutableStateOf<Pair<String, String>?>(null) }
 
