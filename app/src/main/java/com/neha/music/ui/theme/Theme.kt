@@ -2,40 +2,36 @@ package com.neha.music.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 
-private val LightColors = lightColorScheme(
-    primary = md_primary_light,
-    onPrimary = md_onPrimary_light,
-    secondary = md_secondary_light,
-    onSecondary = md_onSecondary_light,
-    background = md_background_light,
-    onBackground = md_onBackground_light,
-    surface = md_surface_light,
-    onSurface = md_onSurface_light
-)
-
-private val DarkColors = darkColorScheme(
-    primary = md_primary_dark,
-    onPrimary = md_onPrimary_dark,
-    secondary = md_secondary_dark,
-    onSecondary = md_onSecondary_dark,
-    background = md_background_dark,
-    onBackground = md_onBackground_dark,
-    surface = md_surface_dark,
-    onSurface = md_onSurface_dark
-)
-
+/**
+ * Music app theme entry. Wraps [MaterialTheme] with the static triadic
+ * terracotta/purple/forest-green color scheme defined in `Color.kt` (UI-SPEC §Color).
+ *
+ * Dynamic Color (Material You) is explicitly disabled — the brand scheme is the
+ * design intent, not a placeholder.
+ *
+ * **Material 3 Expressive deviation (UI-SPEC §Material 3 Expressive):**
+ * UI-SPEC asks for `MaterialExpressiveTheme` + `MotionScheme.expressive()`. As of
+ * Compose BOM 2026.04.01, those symbols exist in `androidx.compose.material3` but are
+ * declared `internal` (`@ExperimentalMaterial3ExpressiveApi` is also `internal`),
+ * so they are not callable from app code. The separate
+ * `androidx.compose.material3:material3-expressive` artifact referenced in UI-SPEC
+ * does not exist on Google Maven (HTTP 404). We fall back to standard `MaterialTheme`
+ * with the triadic color scheme — the visible brand identity (terracotta CTA, purple
+ * selection, forest-green affirmation) is preserved. Expressive motion / shape tokens
+ * (Cookie, Pill, MotionScheme.expressive()) become a Phase-6 polish item once the
+ * APIs are made public.
+ */
 @Composable
 fun MusicTheme(
     useDarkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
 ) {
+    val scheme = if (useDarkTheme) DarkColorScheme else LightColorScheme
     MaterialTheme(
-        colorScheme = if (useDarkTheme) DarkColors else LightColors,
+        colorScheme = scheme,
         typography = MusicTypography,
-        content = content
+        content = content,
     )
 }
