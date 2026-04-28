@@ -5,9 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.neha.music.library.AlbumGroup
 import com.neha.music.library.LibraryRepository
+import com.neha.music.library.RecentItemUi
 import com.neha.music.library.ScanOrchestrator
 import com.neha.music.library.ScanState
 import com.neha.music.library.TreeNode
+import com.neha.music.playback.PlaybackController
+import com.neha.music.prefs.LibraryViewMode
 import com.neha.music.prefs.UserPrefsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -15,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -28,6 +32,7 @@ class LibraryViewModel @Inject constructor(
     private val prefs: UserPrefsRepository,
     private val repository: LibraryRepository,
     private val scanOrchestrator: ScanOrchestrator,
+    private val playbackController: PlaybackController,
 ) : ViewModel() {
 
     val rootTreeUri: StateFlow<String?> = prefs.flow
@@ -55,6 +60,36 @@ class LibraryViewModel @Inject constructor(
 
     private val _tab = MutableStateFlow(LibraryTab.FOLDERS)
     val tab: StateFlow<LibraryTab> = _tab
+
+    /**
+     * View-mode for the Albums tab (LIB-07/LIB-08). Sourced from DataStore via
+     * [UserPrefsRepository.flow]; persists across process death.
+     *
+     * Eagerly started so the first composition after process restore already has the
+     * persisted mode (avoids a one-frame GRID flash when the user had picked LIST).
+     */
+    val viewMode: StateFlow<LibraryViewMode> = prefs.flow
+        .map { it.libraryViewMode }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = LibraryViewMode.GRID,
+        )
+
+    /**
+     * Continue Listening carousel surface (LIB-06). Re-emits only when the *set* of
+     * recent items or their order changes (see [LibraryRepository.observeRecentPlayed]
+     * for the dedup logic). WhileSubscribed(5s) lets the upstream cancel during config
+     * changes without tearing down the cold flow.
+     */
+    val recentItems: StateFlow<List<RecentItemUi>> =
+        repository.observeRecentPlayed(limit = 5)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+                initialValue = emptyList(),
+            )
 
     fun selectTab(t: LibraryTab) { _tab.value = t }
 
@@ -85,6 +120,48 @@ class LibraryViewModel @Inject constructor(
                 paletteSeed = folderUri.hashCode(),
             )
             repository.setCoverOverride(item.id, overrideUri)
+        }
+    }
+
+    /** LIB-07: top-bar icon tap; flips persisted view mode for the Albums tab. */
+    fun toggleViewMode() {
+        viewModelScope.launch {
+            val next = if (viewMode.value == LibraryViewMode.GRID) {
+                LibraryViewMode.LIST
+            } else {
+                LibraryViewMode.GRID
+            }
+            prefs.setLibraryViewMode(next)
+        }
+    }
+
+    /**
+     * LIB-06 resume action. Used by the Continue Listening carousel tap. Fetches the
+     * full chapter list for [item]'s LibraryItem (FOLDER or ALBUM), then delegates to
+     * [PlaybackController.playFromChapter]. The optional [onPlaybackStarted] callback
+     * fires after `playFromChapter` returns (used by the screen to navigate to Player).
+     */
+    fun resume(item: RecentItemUi, onPlaybackStarted: () -> Unit = {}) {
+        viewModelScope.launch {
+            val chapters = when (item.item.sourceType) {
+                "FOLDER" -> repository.listFolderChapters(item.item.sourceKey)
+                "ALBUM" -> {
+                    val parts = item.item.sourceKey.split("::", limit = 2)
+                    if (parts.size != 2) return@launch
+                    repository.listAlbumChapters(parts[0], parts[1])
+                }
+                else -> return@launch
+            }
+            if (chapters.isEmpty()) return@launch
+            playbackController.playFromChapter(
+                sourceType = item.item.sourceType,
+                sourceKey = item.item.sourceKey,
+                libraryItemId = item.item.id,
+                chapters = chapters,
+                chapterUri = item.resumeChapterUri,
+                startPositionMs = item.resumePositionMs,
+            )
+            onPlaybackStarted()
         }
     }
 }
