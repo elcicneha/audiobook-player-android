@@ -22,14 +22,14 @@ reviewed_at: 2026-04-28
 |----------|-------|
 | Tool | none (native Android — Material 3 / Compose) |
 | Preset | not applicable |
-| Component library | androidx.compose.material3 (Compose BOM 2026.04.01) |
+| Component library | androidx.compose.material3 (Compose BOM 2026.04.01) **plus** `androidx.compose.material3:material3-expressive` for expressive composables, shapes, and motion scheme |
 | Icon library | `androidx.compose.material:material-icons-extended` (Material Symbols outlined) — must be added to `app/build.gradle.kts` if not already present |
 | Image loading | Coil 3.4.0 (`io.coil-kt.coil3:coil-compose`) — already wired via existing `CoverArt` composable |
-| Font | System default (Roboto / device default). `MusicTypography = Typography()` stays as Material 3 defaults; do NOT introduce a custom font in Phase 4 (font work is deferred). |
-| Theme entry | `MusicTheme { ... }` — light/dark via `isSystemInDarkTheme()`. Existing scheme (purple-leaning Material 3 baseline) is preserved. |
+| Font | System default (Roboto Flex). `MusicTypography = Typography()` stays as Material 3 defaults; do NOT introduce a custom font in Phase 4 (font work is deferred to Phase 6 polish). |
+| Theme entry | `MusicTheme { MaterialExpressiveTheme(colorScheme = ..., typography = MusicTypography, motionScheme = MotionScheme.expressive(), shapes = MaterialShapes...) { ... } }` — light/dark via `isSystemInDarkTheme()`. **Static brand scheme — `dynamicColor` is disabled.** |
 | Navigation | Navigation3 1.1.1 — full-screen push for DetailScreen (new `LibraryItemDetail` route). Back returns Library at preserved scroll/tab/folder state. |
 
-**Aesthetic direction.** Calm, content-forward, cover-art-first. Spotify-playlist DNA on the DetailScreen; Audible-style "Continue Listening" rail at the top of Library. The UI is restrained on purpose — covers are the visual anchor, chrome stays out of the way. No decorative gradients, no novelty effects. Material 3 expressive defaults are sufficient.
+**Aesthetic direction.** Calm, content-forward, cover-art-first. Spotify-playlist DNA on the DetailScreen; Audible-style "Continue Listening" rail at the top of Library. The UI is restrained on purpose — covers are the visual anchor, chrome stays out of the way. No decorative gradients, no novelty effects. **Material 3 Expressive** is enabled (motion + shape + emphasis tokens) — see "Material 3 Expressive" section below for which moments are expressive vs which stay restrained.
 
 ---
 
@@ -82,26 +82,54 @@ Compose Material 3 typography roles. Phase 4 uses **4 sizes** and **2 weights**.
 
 ## Color
 
-Built on the existing `MaterialTheme.colorScheme` (defined in `Color.kt`). The 60/30/10 split maps to Material 3 surface roles, **not** to bespoke hex values, so the scheme stays consistent in light and dark modes.
+**Static brand scheme — `dynamicColor` is OFF.** The user's wallpaper does not influence the app's palette. The scheme is a **triadic terracotta / purple / forest-green** palette, generated via [Material Theme Builder](https://material-foundation.github.io/material-theme-builder/) from the three seed colors below, then materialized into a full `lightColorScheme` and `darkColorScheme` in `Color.kt`.
 
-| Role | Token (light → dark) | Usage |
-|------|----------------------|-------|
-| Dominant (60%) | `colorScheme.background` (`#FFFBFE` → `#1C1B1F`) | Library home background, DetailScreen background, empty-state canvas |
-| Secondary (30%) | `colorScheme.surfaceContainer` (Material 3 derived) — fall back to `colorScheme.surfaceVariant` if not in scope | Continue Listening card surface, Albums grid card surface, DetailScreen header band behind the hero cover |
-| Accent (10%) | `colorScheme.primary` (`#4F378B` → `#D0BCFF`) | **Reserved-for list below — never blanket interactive elements.** |
-| Destructive | `colorScheme.error` (Material 3 default) | Scan-error scan-state row only. No destructive actions in Phase 4 surfaces; reserved token. |
-| On-cover overlay scrim | `Color.Black.copy(alpha = 0.35f)` | Behind the play-overlay button on Continue Listening cards so the icon stays legible against any cover |
+**Seed colors (input to Material Theme Builder):**
 
-**Accent (`primary`) is reserved for, and ONLY for:**
+| Role | Seed (sRGB hex) | Description |
+|------|-----------------|-------------|
+| Primary seed | `#B0413E` | Warm terracotta red — the dominant accent. Pairs well with the warm/sepia tones common in audiobook covers. |
+| Secondary seed | `#7F1D9C` | Vivid purple — used sparingly (selected tab indicator, currently-playing chapter bar). |
+| Tertiary seed | `#1F5B3D` | Deep forest green — used for played-state and small confirmation moments. |
+| Neutral seed | `#5A3F3D` (warm neutral derived from primary) | Drives surface / surfaceContainer tones — gives the background a faintly warm cast rather than cool grey. |
+
+**Generated full scheme** (executor: copy from Material Theme Builder export — this table shows the role anchors only, NOT the full 30-token output):
+
+| Role | Token | Light | Dark | Usage |
+|------|-------|-------|------|-------|
+| Dominant (60%) | `colorScheme.background` | `#FFF8F6` | `#1A1110` | Library + DetailScreen background, empty-state canvas |
+| Secondary surface (30%) | `colorScheme.surfaceContainer` | `#F5E7E2` | `#2A1F1D` | Continue Listening card surface, Album grid card surface, DetailScreen header band behind the hero cover |
+| Primary (accent 10%) | `colorScheme.primary` | `#B0413E` | `#FFB4AB` | Resume/Play CTA, carousel play-overlay, primary selection states (see reserved-for list below) |
+| Primary Container | `colorScheme.primaryContainer` | `#FFDAD5` | `#5A1A1F` | Filled secondary chip / pill (e.g. "Featured" tag if introduced); soft accent moments |
+| Secondary | `colorScheme.secondary` | `#7F1D9C` | `#E0B0F0` | Selected tab indicator (Folders / Albums); currently-playing chapter 3dp leading bar |
+| Tertiary | `colorScheme.tertiary` | `#1F5B3D` | `#86E0A6` | Played-indicator check icon (a softer affirmation than primary) |
+| Error | `colorScheme.error` | Material 3 default | Material 3 default | Scan-error text only. No destructive actions in Phase 4 surfaces. |
+| On-cover scrim | `Color.Black.copy(alpha = 0.35f)` | — | — | Behind the play-overlay button on Continue Listening cards so the icon stays legible against any cover |
+
+**Light/dark policy:** follow system via `isSystemInDarkTheme()`. No in-app theme override in Phase 4 (revisit in Phase 6 settings).
+
+**Dynamic color (Material You):** explicitly **disabled** in Phase 4. `MaterialExpressiveTheme(colorScheme = if (dark) DarkScheme else LightScheme, ...)` — do NOT call `dynamicLightColorScheme(LocalContext.current)` / `dynamicDarkColorScheme(LocalContext.current)`.
+
+**The triadic scheme uses each accent role for a specific semantic purpose** — primary = call-to-action, secondary = selection/active state, tertiary = completion/affirmation. This is intentional: it gives the UI three distinct moments of color without any one dominating.
+
+**`primary` (terracotta red — call-to-action) is reserved for, and ONLY for:**
 
 1. The primary CTA button on DetailScreen — `Resume` / `Play` (Material 3 `Button` with default `containerColor = primary`).
 2. The circular play-overlay button on Continue Listening carousel cards (icon `tinted = onPrimary` over a `primary`-filled circle).
-3. The selected `PrimaryTabRow` indicator (Folders / Albums) — already `primary` by Material 3 default.
-4. The **currently-playing chapter** highlight on a chapter row — a 3dp leading vertical bar in `primary` along the start edge of the row.
+3. The Continue Listening progress-bar fill (`color = primary`).
 
-Accent is **NOT** used for: secondary buttons, the view-mode toggle icon, "Re-pick root" / "Open Player" / "Pick library folder" (these are Material `OutlinedButton` / `TextButton` and inherit `onSurface`), folder-row "Cover" button, or hyperlinks (none in this phase).
+**`secondary` (vivid purple — selection / active state) is reserved for, and ONLY for:**
 
-**Played-indicator chapter row** (chapter has Progress but is not currently playing): row title color stepped down to `colorScheme.onSurfaceVariant` (≈60% emphasis); a 16dp `Icons.Outlined.CheckCircle` in `colorScheme.onSurfaceVariant` placed **trailing** the duration text. No accent color on played rows — accent is reserved for *currently playing*.
+1. The selected `PrimaryTabRow` indicator (Folders / Albums) — override Material 3 default to use `secondary`.
+2. The **currently-playing chapter** highlight on a chapter row — a 3dp leading vertical bar in `secondary` along the start edge of the row.
+
+**`tertiary` (forest green — completion / affirmation) is reserved for, and ONLY for:**
+
+1. The played-indicator check icon on chapter rows (16dp `Icons.Outlined.CheckCircle` tinted `colorScheme.tertiary`, placed trailing the duration text).
+
+Accent colors are **NOT** used for: secondary buttons, the view-mode toggle icon, "Re-pick root" / "Open Player" / "Pick library folder" (these are Material `OutlinedButton` / `TextButton` and inherit `onSurface`), folder-row "Cover" button, or hyperlinks (none in this phase).
+
+**Played-indicator chapter row** (chapter has Progress but is not currently playing): row title color stepped down to `colorScheme.onSurfaceVariant` (≈60% emphasis); the trailing `tertiary`-tinted check icon described above is the affirmation.
 
 **Continue Listening progress bar:** `LinearProgressIndicator` with `color = primary` and `trackColor = colorScheme.surfaceContainerHighest` — height 3dp, full card width, placed below the title block.
 
@@ -215,20 +243,98 @@ Each surface must implement these states. Planner translates into per-Composable
 - Touch targets ≥ 48dp (Material accessibility minimum). Carousel card is fully tappable; the play-overlay icon is decorative inside the larger card click target but still ≥48dp itself.
 - Played and currently-playing visual indicators are not color-only — they pair with the leading bar / trailing check icon and screen-reader labels.
 - Text contrast is delegated to the Material 3 color scheme (passes WCAG AA in both light and dark by default for the role mappings above).
-- `DynamicColor` (Material You) is **not enabled in Phase 4** — keep the locked baseline scheme so the contract is deterministic. Revisit in Phase 6 polish.
+- `DynamicColor` (Material You) is **explicitly disabled in Phase 4** (and likely permanently — the static triadic brand scheme is the design intent, not a temporary placeholder). Do NOT call `dynamicLightColorScheme(context)` / `dynamicDarkColorScheme(context)`.
 
 ---
 
-## Color
+## Material 3 Expressive
 
-| Role | Token | Light hex | Dark hex | Usage |
-|------|-------|-----------|----------|-------|
-| Dominant (60%) | `colorScheme.background` | `#FFFBFE` | `#1C1B1F` | Library + DetailScreen background, empty-state canvas |
-| Secondary (30%) | `colorScheme.surfaceContainer` (`surfaceVariant` fallback) | Material 3 derived | Material 3 derived | Continue Listening card surface, Album grid card surface |
-| Accent (10%) | `colorScheme.primary` | `#4F378B` | `#D0BCFF` | See "reserved for" list above |
-| Destructive | `colorScheme.error` | Material 3 default | Material 3 default | Scan-error text only |
+Phase 4 enables the **Material 3 Expressive** subsystem (introduced in Material 3 1.4 / Compose BOM 2025+ and stable in 2026.04.01). Expressive layers shape variation, motion physics, and emphasis tokens onto the same Material 3 color/typography contract above.
 
-**Accent reserved for:** Resume/Play primary button on DetailScreen; play-overlay circular button on Continue Listening cards; selected tab indicator (Folders / Albums); 3dp leading bar on the currently-playing chapter row. Nothing else.
+### Artifact
+
+Add to `gradle/libs.versions.toml` and `app/build.gradle.kts`:
+
+- `androidx.compose.material3:material3-expressive` (version managed by Compose BOM 2026.04.01 — no explicit version)
+
+This ships alongside the existing `androidx.compose.material3:material3` dependency. Both are required; the expressive artifact does NOT replace base `material3`.
+
+### Theme entry
+
+Replace the existing `MaterialTheme(...)` call inside `MusicTheme { ... }` with `MaterialExpressiveTheme(...)`:
+
+```kotlin
+@Composable
+fun MusicTheme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val scheme = if (dark) DarkColorScheme else LightColorScheme   // static — no dynamic color
+    MaterialExpressiveTheme(
+        colorScheme = scheme,
+        typography = MusicTypography,
+        motionScheme = MotionScheme.expressive(),
+        // shapes default to MaterialShapes.expressive() — implicit
+        content = content,
+    )
+}
+```
+
+### Expressive moments — where the personality shows up
+
+The library home and DetailScreen stay restrained overall. Only these specific moments use expressive emphasis:
+
+| Surface / element | Expressive treatment | Rationale |
+|-------------------|----------------------|-----------|
+| Continue Listening card play-overlay | `MaterialShapes.Cookie` shape (or equivalent expressive non-circle) for the play-button background; pressed-state spring uses `MotionScheme.expressive()` defaults | Carousel is a focal moment — let it have personality |
+| DetailScreen primary CTA (Resume / Play) | Material 3 expressive `Button` (full-width, larger height ~56dp); pressed-state spring is the expressive default; uses `MaterialShapes.Pill` (extra-rounded) | The most important action in the app — give it weight |
+| Selected `PrimaryTabRow` indicator | Expressive indicator transition spring (slight overshoot) when switching tabs | Makes the tabbed library feel alive |
+| Currently-playing chapter leading bar | 3dp `secondary`-filled bar with a subtle vertical pulse (low-amplitude alpha breathe, ~2s period) to signal liveness | Confirms playback is active without animating the whole row |
+| Carousel scroll | `LazyRow` snapping behavior uses expressive fling decay | Cards feel weighted and intentional, not loose |
+
+### Restraint list — where Expressive does NOT apply
+
+To avoid the over-flashy "everything bounces" failure mode, these surfaces use plain Material 3 defaults (no expressive shape, no expressive motion):
+
+- All list rows (folder rows, album rows, chapter rows) — straight rectangles, standard ripple, no shape variation.
+- Top-bar view-mode toggle icon button — standard `IconButton` with default ripple.
+- "Re-pick root" / "Open Player" / "Pick library folder" / "Cover" — Material `OutlinedButton` / `TextButton` with default shape and motion.
+- Empty-state surfaces — static, no entrance animation.
+- Scan-state header text — no animation.
+
+### Shape token usage
+
+| Token | Where used |
+|-------|------------|
+| `MaterialShapes.Cookie` (or expressive equivalent) | Continue Listening play-overlay button background |
+| `MaterialShapes.Pill` | Resume / Play primary CTA on DetailScreen |
+| `RoundedCornerShape(8dp)` | Cover thumbnails on rows and carousel cards (matches Spacing scale) |
+| `RoundedCornerShape(12dp)` | DetailScreen hero cover |
+| `RoundedCornerShape(16dp)` | Continue Listening carousel card outer container |
+| `RectangleShape` | Currently-playing leading bar; chapter row dividers (none — using spacing instead) |
+
+### Motion intensity
+
+`MotionScheme.expressive()` is the global default (passed into `MaterialExpressiveTheme`). This affects:
+
+- Tab indicator transitions (springier).
+- Scaffold/content recompositions on theme change.
+- Default ripple feedback.
+- Carousel and list fling decay.
+
+Individual composables that should remain calm (list-row press, icon-button press) inherit the expressive scheme but their visual treatment is so subtle that the difference is imperceptible — no overrides needed.
+
+---
+
+## Color summary (canonical reference)
+
+The full color contract lives in the **Color** section above. Quick-reference role anchors:
+
+| Role | Token | Reserved for |
+|------|-------|--------------|
+| Primary (red) | `colorScheme.primary` | Resume/Play CTA · carousel play-overlay · Continue Listening progress fill |
+| Secondary (purple) | `colorScheme.secondary` | Selected tab indicator · currently-playing chapter leading bar |
+| Tertiary (green) | `colorScheme.tertiary` | Played-indicator check icon |
+| Background / surface / surfaceContainer | Material 3 derived | 60% / 30% surface roles |
+| Error | `colorScheme.error` | Scan-error text only |
 
 ---
 
@@ -263,5 +369,5 @@ No third-party Compose component registries are used. All UI primitives come fro
 | `REQUIREMENTS.md` | LIB-06 (Continue listening), LIB-07 (grid/list toggle), LIB-08 (persistence) |
 | `ROADMAP.md` Phase 4 | Success criteria (cover art + placeholder, view-mode persistence, BookDetail chapter list, tap-chapter starts playback) |
 | `CLAUDE.md` | Stack pins (Compose BOM 2026.04.01, Coil 3.4.0, Navigation3 1.1.1, Material 3) |
-| Existing code (`LibraryScreen.kt`, `Theme.kt`, `Color.kt`, `Type.kt`) | Preserve `CoverArt`, `MusicTheme`, `MusicTypography = Typography()`, the existing color scheme; refresh row sizes from debug 40dp → 56dp |
-| User input this session | None new — all design questions answered by upstream context |
+| Existing code (`LibraryScreen.kt`, `Theme.kt`, `Color.kt`, `Type.kt`) | Preserve `CoverArt`, `MusicTheme`, `MusicTypography = Typography()`; refresh row sizes from debug 40dp → 56dp; **replace existing color scheme with new triadic terracotta/purple/green palette** generated via Material Theme Builder from the seed colors in the Color section |
+| User input this session | Triadic brand scheme (terracotta `#B0413E` / vivid purple `#7F1D9C` / forest green `#1F5B3D`) sourced from a user-provided reference image; Dynamic Color disabled; Material 3 Expressive enabled (`MaterialExpressiveTheme` + `MotionScheme.expressive()`); follow-system dark mode; stock Roboto Flex font for Phase 4 |
