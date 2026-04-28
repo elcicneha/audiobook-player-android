@@ -10,7 +10,16 @@ data class PlaybackState(
     val fileIndex: Int,
     val positionMs: Long,
     val durationMs: Long,
-    val playbackSpeed: Float
+    val playbackSpeed: Float,
+    /**
+     * URI of the currently-active chapter, derived from the chapter list cached
+     * inside PlaybackController at the most recent `playFromChapter(...)` call.
+     * Null until `playFromChapter` has been invoked at least once, or if the
+     * current `fileIndex` falls outside the cached chapter list.
+     *
+     * Used by DetailScreen's leading-bar pulse to highlight the active row.
+     */
+    val activeChapterUri: String? = null,
 ) {
     companion object {
         val EMPTY = PlaybackState(
@@ -19,7 +28,8 @@ data class PlaybackState(
             fileIndex = 0,
             positionMs = 0L,
             durationMs = 0L,
-            playbackSpeed = 1.0f
+            playbackSpeed = 1.0f,
+            activeChapterUri = null,
         )
     }
 }

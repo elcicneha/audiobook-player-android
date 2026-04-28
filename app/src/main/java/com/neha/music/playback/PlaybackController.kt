@@ -2,10 +2,13 @@ package com.neha.music.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.neha.music.data.dao.LibraryItemDao
+import com.neha.music.data.entity.ChapterEntity
 import com.neha.music.di.MainDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -38,12 +41,22 @@ import kotlinx.coroutines.withContext
 @Singleton
 class PlaybackController @Inject constructor(
     @ApplicationContext private val context: Context,
-    @MainDispatcher private val mainDispatcher: CoroutineDispatcher
+    @MainDispatcher private val mainDispatcher: CoroutineDispatcher,
+    private val libraryItemDao: LibraryItemDao,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
     private val connectMutex = Mutex()
     private var controller: MediaController? = null
+
+    /**
+     * Cached ordered list of chapter URIs from the most recent playFromChapter(...) call.
+     * Read inside snapshot() to derive PlaybackState.activeChapterUri from fileIndex.
+     * @Volatile because it's written from a coroutine and read from the main thread
+     * inside snapshot() (which is invoked on the player looper).
+     */
+    @Volatile
+    private var activeChapterUris: List<String> = emptyList()
 
     private val _state = MutableStateFlow(PlaybackState.EMPTY)
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -72,6 +85,79 @@ class PlaybackController @Inject constructor(
             c.prepare()
             c.play()
         }
+    }
+
+    /**
+     * Unified play entry point for Phase 4. Used by:
+     *  - Continue Listening card tap (resume saved position)
+     *  - DetailScreen Resume CTA (resume saved position)
+     *  - DetailScreen Play CTA (chapter index 0, position 0)
+     *  - DetailScreen chapter row tap (specific chapterUri, position 0)
+     *
+     * The caller (a ViewModel) pre-fetches `chapters` and `libraryItemId` via
+     * LibraryRepository, keeping this controller free of Room queries (RESEARCH §Pattern 4).
+     *
+     * Side effects, in order:
+     *  1. Stamps CurrentBook so ProgressWriter writes the correct (sourceType, sourceKey).
+     *  2. Eagerly bumps lastPlayedAt so the Continue Listening rail reorders immediately
+     *     (without waiting for ProgressWriter's up-to-5s tick).
+     *  3. Caches the chapter URI list so PlaybackState.activeChapterUri can be derived
+     *     from the current fileIndex on every state emission.
+     *  4. Builds MediaItems with BOTH setUri and setMediaId set to the chapter URI string
+     *     (RESEARCH Pitfall 2 — ProgressWriter's mediaId fallback depends on this).
+     *  5. Resolves startIndex from chapterUri (coerced to 0 if not found).
+     *  6. Delegates to play(items, startIndex, startPositionMs).
+     *
+     * @param sourceType "FOLDER" or "ALBUM"
+     * @param sourceKey  folder URI string OR "$albumArtist::$album"
+     * @param libraryItemId pre-resolved by ViewModel via LibraryRepository.getOrCreateLibraryItem
+     * @param chapters    full ordered list of chapters for this LibraryItem
+     * @param chapterUri  URI of the chapter to start at; if not in `chapters`, falls back to index 0
+     * @param startPositionMs starting position within the chapter, default 0
+     */
+    suspend fun playFromChapter(
+        sourceType: String,
+        sourceKey: String,
+        libraryItemId: Long,
+        chapters: List<ChapterEntity>,
+        chapterUri: String,
+        startPositionMs: Long = 0L,
+    ) {
+        if (chapters.isEmpty()) return
+
+        // 1. Stamp CurrentBook so ProgressWriter writes the correct (sourceType, sourceKey).
+        CurrentBook.set(
+            CurrentBook.SourceContext(
+                sourceType = sourceType,
+                sourceKey = sourceKey,
+                libraryItemId = libraryItemId,
+            )
+        )
+
+        // 2. Eagerly bump lastPlayedAt so the Continue Listening rail reorders immediately.
+        //    Done BEFORE play() so even if play() throws or the user backs out, the row
+        //    reflects user intent.
+        libraryItemDao.touchLastPlayed(libraryItemId, System.currentTimeMillis())
+
+        // 3. Cache active chapter URI list so PlaybackState.activeChapterUri tracks the
+        //    currently-playing chapter (used by DetailScreen leading-bar pulse).
+        activeChapterUris = chapters.map { it.uri }
+
+        // 4. Build MediaItems. Set BOTH setUri and setMediaId to the chapter URI string,
+        //    so ProgressWriter's fallback (mediaId when localConfiguration is null) still
+        //    resolves the chapter URI correctly (RESEARCH Pitfall 2).
+        val items = chapters.map { c ->
+            MediaItem.Builder()
+                .setMediaId(c.uri)
+                .setUri(Uri.parse(c.uri))
+                .build()
+        }
+
+        // 5. Resolve start index from chapterUri; coerce to 0 if not found.
+        val startIndex = chapters.indexOfFirst { it.uri == chapterUri }.coerceAtLeast(0)
+
+        // 6. Delegate to existing play() — already routes through @MainDispatcher correctly.
+        play(items, startIndex, startPositionMs)
     }
 
     suspend fun pause() {
@@ -103,15 +189,18 @@ class PlaybackController @Inject constructor(
         _state.value = PlaybackState.EMPTY
     }
 
-    private fun snapshot(c: MediaController, isConnected: Boolean): PlaybackState =
-        PlaybackState(
+    private fun snapshot(c: MediaController, isConnected: Boolean): PlaybackState {
+        val fileIndex = c.currentMediaItemIndex
+        return PlaybackState(
             isConnected = isConnected,
             isPlaying = c.isPlaying,
-            fileIndex = c.currentMediaItemIndex,
+            fileIndex = fileIndex,
             positionMs = c.currentPosition.coerceAtLeast(0L),
             durationMs = c.duration.coerceAtLeast(0L),
-            playbackSpeed = c.playbackParameters.speed
+            playbackSpeed = c.playbackParameters.speed,
+            activeChapterUri = activeChapterUris.getOrNull(fileIndex),
         )
+    }
 
     private inner class StateBridge : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) { push() }
