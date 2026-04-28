@@ -187,6 +187,9 @@ fun LibraryScreen(
                     onCardClick = { item ->
                         viewModel.resume(item, onPlaybackStarted = onOpenPlayer)
                     },
+                    onCardRemove = { item ->
+                        viewModel.removeFromContinueListening(item)
+                    },
                 )
             }
 

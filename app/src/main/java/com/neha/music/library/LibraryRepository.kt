@@ -246,6 +246,16 @@ class LibraryRepository @Inject constructor(
         libraryItemDao.setCoverOverride(libraryItemId, uri)
     }
 
+    /**
+     * Removes a library item from the Continue Listening rail by clearing its
+     * `lastPlayedAt`. The item itself stays in the library; only its surfaceability
+     * on the rail is removed. Resuming via the detail screen later will re-touch
+     * `lastPlayedAt` and bring it back to the rail.
+     */
+    suspend fun removeFromContinueListening(libraryItemId: Long) {
+        libraryItemDao.clearLastPlayed(libraryItemId)
+    }
+
     fun observeAllLibraryItems(): Flow<List<LibraryItemEntity>> = libraryItemDao.observeAll()
 
     /** Used by ScanOrchestrator.fixupHasDirectAudio() — see Task 2. */
@@ -278,7 +288,14 @@ class LibraryRepository @Inject constructor(
                     x.id == y.id && x.lastPlayedAt == y.lastPlayedAt
                 }
             }
-            .map { items -> items.mapNotNull { toRecentItemUi(it) } }
+            .map { items ->
+                items.mapNotNull { toRecentItemUi(it) }
+                    // Defensive: guarantee strict lastPlayedAt-DESC ordering. The upstream
+                    // DAO already orders by lastPlayedAt DESC, but mid-flight emissions
+                    // during a clear/touch can briefly re-pair items in the dedup zip; this
+                    // sort makes the rail's order invariant regardless of upstream timing.
+                    .sortedByDescending { it.item.lastPlayedAt ?: 0L }
+            }
             .flowOn(Dispatchers.Default)
 
     private suspend fun toRecentItemUi(item: LibraryItemEntity): RecentItemUi? {

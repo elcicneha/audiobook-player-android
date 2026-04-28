@@ -25,6 +25,9 @@ interface LibraryItemDao {
     @Query("UPDATE library_items SET lastPlayedAt = :ts WHERE id = :id")
     suspend fun touchLastPlayed(id: Long, ts: Long)
 
+    @Query("UPDATE library_items SET lastPlayedAt = NULL WHERE id = :id")
+    suspend fun clearLastPlayed(id: Long)
+
     @Query("UPDATE library_items SET playbackSpeed = :speed WHERE id = :id")
     suspend fun setSpeed(id: Long, speed: Float)
 

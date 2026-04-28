@@ -218,6 +218,13 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    /** LIB-06 long-press action: removes the item from the Continue Listening rail. */
+    fun removeFromContinueListening(item: RecentItemUi) {
+        viewModelScope.launch {
+            repository.removeFromContinueListening(item.item.id)
+        }
+    }
+
     fun resume(item: RecentItemUi, onPlaybackStarted: () -> Unit = {}) {
         viewModelScope.launch {
             val chapters = when (item.item.sourceType) {

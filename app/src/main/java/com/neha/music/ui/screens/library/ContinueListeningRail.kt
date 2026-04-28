@@ -21,6 +21,7 @@ import com.neha.music.library.RecentItemUi
 fun ContinueListeningRail(
     items: List<RecentItemUi>,
     onCardClick: (RecentItemUi) -> Unit,
+    onCardRemove: (RecentItemUi) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
@@ -35,7 +36,11 @@ fun ContinueListeningRail(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(items, key = { it.item.id }) { item ->
-                ContinueListeningCard(item = item, onClick = { onCardClick(item) })
+                ContinueListeningCard(
+                    item = item,
+                    onClick = { onCardClick(item) },
+                    onRemove = { onCardRemove(item) },
+                )
             }
         }
     }
