@@ -17,6 +17,7 @@ class UserPrefsRepository @Inject constructor(
             skipBackSeconds = prefs[UserPrefsKeys.SKIP_BACK_SECONDS] ?: 10,
             skipForwardSeconds = prefs[UserPrefsKeys.SKIP_FORWARD_SECONDS] ?: 30,
             lastBookId = prefs[UserPrefsKeys.LAST_BOOK_ID],
+            rootTreeUri = prefs[UserPrefsKeys.ROOT_TREE_URI],
             libraryViewMode = prefs[UserPrefsKeys.LIBRARY_VIEW_MODE]
                 ?.let { runCatching { LibraryViewMode.valueOf(it) }.getOrNull() }
                 ?: LibraryViewMode.GRID
@@ -42,5 +43,12 @@ class UserPrefsRepository @Inject constructor(
 
     suspend fun setLibraryViewMode(mode: LibraryViewMode) {
         dataStore.edit { it[UserPrefsKeys.LIBRARY_VIEW_MODE] = mode.name }
+    }
+
+    suspend fun setRootTreeUri(uri: String?) {
+        dataStore.edit { prefs ->
+            if (uri == null) prefs.remove(UserPrefsKeys.ROOT_TREE_URI)
+            else prefs[UserPrefsKeys.ROOT_TREE_URI] = uri
+        }
     }
 }
