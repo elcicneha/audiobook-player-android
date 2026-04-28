@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+
+        <!--
+            Phase 2 smoke harness. Debug variant only. Exported so adb shell am start
+            can launch it directly: am start -n com.neha.music/.debug.PlaybackSmokeActivity
+        -->
+        <activity
+            android:name=".debug.PlaybackSmokeActivity"
+            android:exported="true"
+            android:label="Phase 2 Smoke">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+            </intent-filter>
+        </activity>
+
+    </application>
+
+</manifest>
