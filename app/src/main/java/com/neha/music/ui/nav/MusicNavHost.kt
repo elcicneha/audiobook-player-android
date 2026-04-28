@@ -1,22 +1,14 @@
 package com.neha.music.ui.nav
 
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.neha.music.ui.screens.detail.LibraryItemDetailScreen
 import com.neha.music.ui.screens.library.LibraryScreen
 import com.neha.music.ui.screens.player.PlayerScreen
 
@@ -46,32 +38,17 @@ fun MusicNavHost() {
                     onOpenPlayer = { backStack.add(Routes.Player) },
                 )
             }
-            entry<Routes.LibraryItemDetail> { route ->
-                // Placeholder — real DetailScreen lands in plan 04-06.
-                // Renders a Scaffold with a Back button so the route is reachable
-                // and pop works; body shows the route args for debugging.
-                Scaffold(
-                    topBar = {
-                        TopAppBar(
-                            title = { Text("Detail (placeholder)") },
-                            navigationIcon = {
-                                IconButton(
-                                    onClick = { backStack.removeAt(backStack.lastIndex) }
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Back"
-                                    )
-                                }
-                            }
-                        )
-                    }
-                ) { padding ->
-                    Text(
-                        "${route.sourceType} :: ${route.sourceKey}",
-                        modifier = Modifier.padding(padding)
-                    )
-                }
+            entry<Routes.LibraryItemDetail> { _ ->
+                // Nav3 1.1.1 + lifecycle-viewmodel-navigation3 auto-populates SavedStateHandle
+                // from the serializable Routes.LibraryItemDetail property names ("sourceType",
+                // "sourceKey"); the VM reads them directly. No assisted injection needed.
+                LibraryItemDetailScreen(
+                    onOpenChild = { type, key ->
+                        backStack.add(Routes.LibraryItemDetail(type, key))
+                    },
+                    onPlaybackStarted = { backStack.add(Routes.Player) },
+                    onBack = { backStack.removeAt(backStack.lastIndex) },
+                )
             }
             entry(Routes.Player) {
                 PlayerScreen(
