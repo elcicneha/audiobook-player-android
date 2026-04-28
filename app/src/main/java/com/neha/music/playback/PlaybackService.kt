@@ -8,26 +8,37 @@ import androidx.media3.session.MediaSessionService
 import com.neha.music.R
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * MediaSessionService hosting the app's single ExoPlayer instance.
  *
  * Lifecycle:
  *  - onCreate: build MediaSession, attach DefaultMediaNotificationProvider configured
- *    to keep the notification visible while the player is paused (SYS-02).
+ *    to keep the notification visible while the player is paused (SYS-02), and attach
+ *    the ProgressWriter to the player.
  *  - onGetSession: hand the active session to MediaController clients (the in-app
  *    bridge in 02-03, plus system media controls / Bluetooth headsets via SYS-05/06).
  *  - onTaskRemoved: keep the service alive if the player still has media items so the
  *    user can resume from the notification (SYS-03 — only swipe dismisses the
- *    notification). If the player is empty/stopped, allow the service to stop.
- *  - onDestroy: release session and player.
+ *    notification). Fire a non-blocking ProgressWriter.writeOnce() so OEMs that kill
+ *    the process on task swipe (without onDestroy) still bound progress loss.
+ *  - onDestroy: synchronously flush ProgressWriter (PLY-08), then release session and
+ *    player.
  */
 @AndroidEntryPoint
 class PlaybackService : MediaSessionService() {
 
     @Inject lateinit var player: ExoPlayer
+    @Inject lateinit var progressWriter: ProgressWriter
 
     private var mediaSession: MediaSession? = null
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
@@ -44,12 +55,25 @@ class PlaybackService : MediaSessionService() {
             .build()
             .apply { setSmallIcon(android.R.drawable.ic_media_play) }
         setMediaNotificationProvider(provider)
+
+        // PLY-08 / PLY-11: persist position on play/pause/transition/destroy.
+        progressWriter.attach(player)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        // Task-swipe code path: on some OEMs the process is killed without onDestroy,
+        // so the synchronous flush() in onDestroy may never run. Fire a single
+        // non-blocking writeOnce() to bound progress loss on this path. Use launch
+        // (not runBlocking) — onTaskRemoved must not block, or the system ANRs the
+        // service. Worst case: process is killed before the write lands, and we fall
+        // back to whatever the 5s ticker last persisted (still inside the 10s SLA).
+        if (CurrentBook.get() != null) {
+            serviceScope.launch { progressWriter.writeOnce() }
+        }
+
         // SYS-03: do NOT auto-dismiss while there is loaded media — the user
         // must be able to resume from the lock-screen / notification after
         // swiping the task away. Only stop the service if the player is empty
@@ -63,6 +87,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        // PLY-08: synchronously persist final position BEFORE releasing the player.
+        progressWriter.flush()
+        progressWriter.shutdown()
+        serviceScope.cancel()
         mediaSession?.run {
             player.release()
             release()
