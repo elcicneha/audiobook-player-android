@@ -49,6 +49,11 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    // material3-expressive APIs (MaterialExpressiveTheme, MaterialShapes, MotionScheme) ship
+    // inside androidx.compose.material3:material3 in BOM 2026.04.01 — no separate artifact exists
+    // on Google Maven. UI-SPEC originally referenced a separate :material3-expressive artifact;
+    // deviation documented in 04-01 SUMMARY.
+    implementation(libs.androidx.compose.material.icons.extended)
 
     // Hilt
     implementation(libs.hilt.android)
@@ -76,6 +81,7 @@ dependencies {
     // Navigation3
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
 
     // SAF + coroutines bridge
     implementation(libs.androidx.documentfile)
