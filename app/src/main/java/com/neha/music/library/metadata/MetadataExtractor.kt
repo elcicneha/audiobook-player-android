@@ -40,18 +40,23 @@ class MetadataExtractor @Inject constructor(
             mmr.setDataSource(context, uri)
             val title = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
             val artist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            val albumArtist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
             val album = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
             val rawTrack = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
             // Tags often look like "3/12" — keep only the leading integer.
             val trackNumber = rawTrack?.substringBefore('/')?.trim()?.toIntOrNull()
+            val rawDisc = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)
+            val discNumber = rawDisc?.substringBefore('/')?.trim()?.toIntOrNull()
             val durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
             val art = runCatching { mmr.embeddedPicture }.getOrNull()
             return AudioMetadata(
                 title = title,
                 artist = artist,
+                albumArtist = albumArtist,
                 album = album,
                 trackNumber = trackNumber,
+                discNumber = discNumber,
                 durationMs = durationMs,
                 embeddedArt = art,
             )
@@ -61,8 +66,10 @@ class MetadataExtractor @Inject constructor(
             return AudioMetadata(
                 title = null,
                 artist = null,
+                albumArtist = null,
                 album = null,
                 trackNumber = null,
+                discNumber = null,
                 durationMs = 0L,
                 embeddedArt = null,
             )

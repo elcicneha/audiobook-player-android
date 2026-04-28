@@ -58,4 +58,9 @@ class CoverCache @Inject constructor(
     /** Returns true if a cover existed and was deleted. */
     fun delete(bookKey: String): Boolean =
         File(coversDir, "$bookKey.jpg").delete()
+
+    /** Wipes the entire covers directory. Used after MIGRATION_2_3 to drop orphaned cover files. */
+    fun clearAll() {
+        coversDir.listFiles()?.forEach { it.delete() }
+    }
 }

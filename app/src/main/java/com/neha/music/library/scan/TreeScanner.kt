@@ -12,161 +12,94 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 
 /**
- * Walks a SAF tree URI one level deep, treating each top-level child as a candidate book:
- * a directory becomes a multi-chapter book; an audio file becomes a single-file book.
+ * Walks a SAF tree URI recursively (max depth 8) and emits per-chapter / per-folder events.
  *
- * Uses [DocumentsContract.query] directly (NOT [androidx.documentfile.provider.DocumentFile.listFiles])
- * because the latter performs two IPC hops per call and is 25-50x slower for tree enumeration
- * (CLAUDE.md). Subdirectories of folder books are NOT recursed in MVP.
+ * Hard rules (per CONTEXT and RESEARCH):
+ * - DocumentsContract.query only — never DocumentFile.listFiles (25-50x IPC overhead).
+ * - parentFolderUri for any chapter is built ONCE per folder enumeration via
+ *   buildDocumentUriUsingTree(rootTreeUri, folderDocId) and reused for every child of that
+ *   folder. Guarantees string equality across siblings (Pitfall 2).
+ * - Cycle protection: HashSet<String> of visited folderDocIds.
+ * - Symlink/loop defense: hard cap at MAX_DEPTH = 8 levels.
  */
 @Singleton
 class TreeScanner @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-
     fun scan(rootTreeUri: Uri): Flow<ScanProgress> = flow {
+        emit(ScanProgress.Started)
         val rootDocId = DocumentsContract.getTreeDocumentId(rootTreeUri)
-        val rootChildrenUri =
-            DocumentsContract.buildChildDocumentsUriUsingTree(rootTreeUri, rootDocId)
+        val visited = HashSet<String>()
+        var foundChapters = 0
+        var foundFolders = 0
 
-        // PASS 1: Count candidate books (directories OR audio files at root).
-        val candidateBookCount = countCandidates(rootChildrenUri)
-        emit(ScanProgress.Started(candidateBookCount))
+        data class Frame(val docId: String, val parentUri: Uri?, val displayName: String, val depth: Int)
+        val stack = ArrayDeque<Frame>()
+        stack.addLast(Frame(rootDocId, null, "(root)", 0))
 
-        // PASS 2: Enumerate root children and emit BookFound for each non-empty candidate.
-        var emittedIndex = 0
-        context.contentResolver.query(
-            rootChildrenUri,
-            PROJECTION,
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-            val sizeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
+        while (stack.isNotEmpty()) {
+            val frame = stack.removeLast()
+            if (frame.depth > MAX_DEPTH) continue
+            if (!visited.add(frame.docId)) continue
 
-            while (cursor.moveToNext()) {
-                val childDocId = cursor.getString(idCol) ?: continue
-                val displayName = cursor.getString(nameCol) ?: continue
-                val mimeType = cursor.getString(mimeCol) ?: ""
-                val sizeBytes = if (cursor.isNull(sizeCol)) -1L else cursor.getLong(sizeCol)
-                val childUri =
-                    DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, childDocId)
+            val folderUri = DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, frame.docId)
+            foundFolders++
+            emit(
+                ScanProgress.FolderFound(
+                    ScannedFolder(
+                        folderUri = folderUri,
+                        parentFolderUri = frame.parentUri,
+                        displayName = frame.displayName,
+                    )
+                )
+            )
 
-                val book: ScannedBook? = when {
-                    mimeType == DocumentsContract.Document.MIME_TYPE_DIR -> {
-                        val chapters = enumerateFolderChapters(rootTreeUri, childDocId)
-                        if (chapters.isEmpty()) null
-                        else ScannedBook(
-                            folderUri = childUri,
-                            displayName = displayName,
-                            isSingleFile = false,
-                            chapters = chapters,
-                        )
-                    }
-                    isAudioFile(displayName, mimeType) -> {
-                        ScannedBook(
-                            folderUri = childUri,
-                            displayName = stripExtension(displayName),
-                            isSingleFile = true,
-                            chapters = listOf(
-                                ScannedChapter(
-                                    uri = childUri,
-                                    displayName = displayName,
-                                    mimeType = mimeType,
-                                    sizeBytes = sizeBytes,
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(rootTreeUri, frame.docId)
+            val subfolders = ArrayList<Frame>()
+            context.contentResolver.query(childrenUri, PROJECTION, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
+                while (cursor.moveToNext()) {
+                    val childDocId = cursor.getString(idCol) ?: continue
+                    val name = cursor.getString(nameCol) ?: continue
+                    val mime = cursor.getString(mimeCol) ?: ""
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        subfolders += Frame(childDocId, folderUri, name, frame.depth + 1)
+                    } else if (isAudioFile(name, mime)) {
+                        val size = if (cursor.isNull(sizeCol)) -1L else cursor.getLong(sizeCol)
+                        val chapterUri = DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, childDocId)
+                        foundChapters++
+                        emit(
+                            ScanProgress.ChapterFound(
+                                chapter = ScannedChapter(
+                                    uri = chapterUri,
+                                    parentFolderUri = folderUri,
+                                    displayName = name,
+                                    mimeType = mime,
+                                    sizeBytes = size,
                                 ),
-                            ),
+                                totalSoFar = foundChapters,
+                            )
                         )
                     }
-                    else -> null
-                }
-
-                if (book != null) {
-                    emittedIndex++
-                    emit(ScanProgress.BookFound(book, emittedIndex, candidateBookCount))
                 }
             }
+            for (i in subfolders.indices.reversed()) stack.addLast(subfolders[i])
         }
 
-        emit(ScanProgress.Completed(emittedIndex))
+        emit(ScanProgress.Completed(chaptersFound = foundChapters, foldersFound = foundFolders))
     }.flowOn(Dispatchers.IO)
 
-    private fun countCandidates(childrenUri: Uri): Int {
-        var count = 0
-        context.contentResolver.query(
-            childrenUri,
-            PROJECTION,
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-            while (cursor.moveToNext()) {
-                val name = cursor.getString(nameCol) ?: continue
-                val mime = cursor.getString(mimeCol) ?: ""
-                if (mime == DocumentsContract.Document.MIME_TYPE_DIR || isAudioFile(name, mime)) {
-                    count++
-                }
-            }
-        }
-        return count
+    private fun isAudioFile(name: String, mime: String): Boolean {
+        if (mime.startsWith("audio/")) return true
+        val l = name.lowercase()
+        return l.endsWith(".mp3") || l.endsWith(".m4a") || l.endsWith(".m4b")
     }
-
-    private fun enumerateFolderChapters(
-        rootTreeUri: Uri,
-        folderDocId: String,
-    ): List<ScannedChapter> {
-        val childrenUri =
-            DocumentsContract.buildChildDocumentsUriUsingTree(rootTreeUri, folderDocId)
-        val out = ArrayList<ScannedChapter>()
-        context.contentResolver.query(
-            childrenUri,
-            PROJECTION,
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-            val sizeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
-            while (cursor.moveToNext()) {
-                val docId = cursor.getString(idCol) ?: continue
-                val name = cursor.getString(nameCol) ?: continue
-                val mime = cursor.getString(mimeCol) ?: ""
-                if (!isAudioFile(name, mime)) continue
-                val size = if (cursor.isNull(sizeCol)) -1L else cursor.getLong(sizeCol)
-                val uri = DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, docId)
-                out.add(
-                    ScannedChapter(
-                        uri = uri,
-                        displayName = name,
-                        mimeType = mime,
-                        sizeBytes = size,
-                    ),
-                )
-            }
-        }
-        // LIB-05 fallback: natural-filename order. Plan 04 may re-sort by track tag once
-        // metadata extraction lands.
-        out.sortWith(compareBy(NaturalOrderComparator) { it.displayName })
-        return out
-    }
-
-    private fun isAudioFile(displayName: String, mimeType: String): Boolean {
-        if (mimeType.startsWith("audio/")) return true
-        val lower = displayName.lowercase()
-        return lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".m4b")
-    }
-
-    private fun stripExtension(name: String): String =
-        name.substringBeforeLast('.', name)
 
     private companion object {
+        const val MAX_DEPTH = 8
         val PROJECTION = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
