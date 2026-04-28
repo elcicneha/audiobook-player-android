@@ -16,6 +16,8 @@ data class BookEntity(
     @ColumnInfo(name = "folderUri") val folderUri: String,
     @ColumnInfo(name = "coverUri") val coverUri: String?,
     @ColumnInfo(name = "coverOverrideUri") val coverOverrideUri: String?,
+    @ColumnInfo(name = "coverPath") val coverPath: String? = null,
+    @ColumnInfo(name = "coverPaletteSeed") val coverPaletteSeed: Int = 0,
     @ColumnInfo(name = "playbackSpeed") val playbackSpeed: Float = 1.0f,
     @ColumnInfo(name = "addedAt") val addedAt: Long,
     @ColumnInfo(name = "lastPlayedAt") val lastPlayedAt: Long? = null

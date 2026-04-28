@@ -22,6 +22,7 @@ object DatabaseModule {
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.DB_NAME)
             // No fallbackToDestructiveMigration — we want migrations to be deliberate.
+            .addMigrations(AppDatabase.MIGRATION_1_2)
             .build()
 
     @Provides

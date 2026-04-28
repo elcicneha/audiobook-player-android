@@ -33,4 +33,7 @@ interface BookDao {
 
     @Query("UPDATE books SET playbackSpeed = :speed WHERE id = :id")
     suspend fun setSpeed(id: Long, speed: Float)
+
+    @Query("UPDATE books SET coverOverrideUri = :uri WHERE id = :id")
+    suspend fun setCoverOverride(id: Long, uri: String?)
 }
