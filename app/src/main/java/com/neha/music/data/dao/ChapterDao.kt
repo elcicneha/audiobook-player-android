@@ -9,18 +9,55 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ChapterDao {
-    @Query("SELECT * FROM chapters WHERE bookId = :bookId ORDER BY orderIndex ASC")
-    fun observeForBook(bookId: Long): Flow<List<ChapterEntity>>
-
-    @Query("SELECT * FROM chapters WHERE bookId = :bookId ORDER BY orderIndex ASC")
-    suspend fun listForBook(bookId: Long): List<ChapterEntity>
-
-    @Query("SELECT * FROM chapters WHERE bookId = :bookId AND orderIndex = :idx LIMIT 1")
-    suspend fun getByIndex(bookId: Long, idx: Int): ChapterEntity?
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(chapters: List<ChapterEntity>)
 
-    @Query("DELETE FROM chapters WHERE bookId = :bookId")
-    suspend fun deleteForBook(bookId: Long)
+    @Query("DELETE FROM chapters")
+    suspend fun deleteAll()
+
+    @Query("SELECT * FROM chapters WHERE uri = :uri LIMIT 1")
+    suspend fun getByUri(uri: String): ChapterEntity?
+
+    @Query("SELECT * FROM chapters WHERE parentFolderUri = :parent")
+    fun observeDirectChapters(parent: String): Flow<List<ChapterEntity>>
+
+    @Query("SELECT * FROM chapters WHERE parentFolderUri = :parent")
+    suspend fun listDirectChapters(parent: String): List<ChapterEntity>
+
+    @Query(
+        """
+        SELECT
+          COALESCE(NULLIF(albumArtist, ''), artist) AS albumArtist,
+          album AS album,
+          COUNT(*) AS chapterCount,
+          SUM(durationMs) AS totalDurationMs,
+          MIN(uri) AS coverChapterUri
+        FROM chapters
+        WHERE album IS NOT NULL AND album != ''
+          AND COALESCE(NULLIF(albumArtist, ''), artist) IS NOT NULL
+        GROUP BY COALESCE(NULLIF(albumArtist, ''), artist), album
+        ORDER BY albumArtist COLLATE NOCASE, album COLLATE NOCASE
+        """
+    )
+    fun observeAlbums(): Flow<List<AlbumRow>>
+
+    @Query(
+        """
+        SELECT * FROM chapters
+        WHERE album = :album
+          AND COALESCE(NULLIF(albumArtist, ''), artist) = :albumArtist
+        """
+    )
+    suspend fun listAlbumChapters(albumArtist: String, album: String): List<ChapterEntity>
+
+    @Query("SELECT DISTINCT parentFolderUri FROM chapters WHERE parentFolderUri IS NOT NULL")
+    suspend fun distinctParentFolderUris(): List<String>
 }
+
+data class AlbumRow(
+    val albumArtist: String,
+    val album: String,
+    val chapterCount: Int,
+    val totalDurationMs: Long,
+    val coverChapterUri: String,
+)

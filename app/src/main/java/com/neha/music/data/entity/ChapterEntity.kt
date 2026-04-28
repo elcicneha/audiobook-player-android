@@ -2,31 +2,27 @@ package com.neha.music.data.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
-import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "chapters",
-    foreignKeys = [
-        ForeignKey(
-            entity = BookEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["bookId"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
     indices = [
-        Index(value = ["bookId"]),
-        Index(value = ["bookId", "orderIndex"], unique = true)
+        Index(value = ["uri"], unique = true),
+        Index(value = ["parentFolderUri"]),
+        Index(value = ["albumArtist", "album"]),
     ]
 )
 data class ChapterEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    @ColumnInfo(name = "bookId") val bookId: Long,
-    @ColumnInfo(name = "displayName") val displayName: String,
-    @ColumnInfo(name = "uri") val uri: String,
-    @ColumnInfo(name = "trackNumber") val trackNumber: Int?,
-    @ColumnInfo(name = "durationMs") val durationMs: Long,
-    @ColumnInfo(name = "orderIndex") val orderIndex: Int
+    @ColumnInfo("uri") val uri: String,
+    @ColumnInfo("parentFolderUri") val parentFolderUri: String,
+    @ColumnInfo("displayName") val displayName: String,
+    @ColumnInfo("trackNumber") val trackNumber: Int?,
+    @ColumnInfo("discNumber") val discNumber: Int?,
+    @ColumnInfo("album") val album: String?,
+    @ColumnInfo("albumArtist") val albumArtist: String?,
+    @ColumnInfo("artist") val artist: String?,
+    @ColumnInfo("title") val title: String?,
+    @ColumnInfo("durationMs") val durationMs: Long,
 )

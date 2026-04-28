@@ -4,21 +4,24 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.neha.music.data.dao.BookDao
 import com.neha.music.data.dao.ChapterDao
+import com.neha.music.data.dao.FolderDao
+import com.neha.music.data.dao.LibraryItemDao
 import com.neha.music.data.dao.ProgressDao
-import com.neha.music.data.entity.BookEntity
 import com.neha.music.data.entity.ChapterEntity
+import com.neha.music.data.entity.FolderEntity
+import com.neha.music.data.entity.LibraryItemEntity
 import com.neha.music.data.entity.ProgressEntity
 
 @Database(
-    entities = [BookEntity::class, ChapterEntity::class, ProgressEntity::class],
-    version = 2,
+    entities = [LibraryItemEntity::class, ChapterEntity::class, FolderEntity::class, ProgressEntity::class],
+    version = 3,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
-    abstract fun bookDao(): BookDao
+    abstract fun libraryItemDao(): LibraryItemDao
     abstract fun chapterDao(): ChapterDao
+    abstract fun folderDao(): FolderDao
     abstract fun progressDao(): ProgressDao
 
     companion object {
@@ -28,6 +31,32 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE books ADD COLUMN coverPath TEXT")
                 db.execSQL("ALTER TABLE books ADD COLUMN coverPaletteSeed INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * v2 → v3: chapter-centric reshape. CONTEXT.md sanctions a data wipe — no real users.
+         * CREATE statements are byte-matched against `app/schemas/.../3.json` so
+         * RoomOpenHelper.validate() succeeds at first connection on a fresh upgrade.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS progress")
+                db.execSQL("DROP TABLE IF EXISTS chapters")
+                db.execSQL("DROP TABLE IF EXISTS books")
+
+                db.execSQL("CREATE TABLE IF NOT EXISTS `library_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sourceType` TEXT NOT NULL, `sourceKey` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT, `coverPath` TEXT, `coverOverrideUri` TEXT, `coverPaletteSeed` INTEGER NOT NULL, `playbackSpeed` REAL NOT NULL, `addedAt` INTEGER NOT NULL, `lastPlayedAt` INTEGER)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_library_items_sourceType_sourceKey` ON `library_items` (`sourceType`, `sourceKey`)")
+
+                db.execSQL("CREATE TABLE IF NOT EXISTS `chapters` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `uri` TEXT NOT NULL, `parentFolderUri` TEXT NOT NULL, `displayName` TEXT NOT NULL, `trackNumber` INTEGER, `discNumber` INTEGER, `album` TEXT, `albumArtist` TEXT, `artist` TEXT, `title` TEXT, `durationMs` INTEGER NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_chapters_uri` ON `chapters` (`uri`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chapters_parentFolderUri` ON `chapters` (`parentFolderUri`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chapters_albumArtist_album` ON `chapters` (`albumArtist`, `album`)")
+
+                db.execSQL("CREATE TABLE IF NOT EXISTS `folders` (`folderUri` TEXT NOT NULL, `parentFolderUri` TEXT, `displayName` TEXT NOT NULL, `hasDirectAudio` INTEGER NOT NULL, PRIMARY KEY(`folderUri`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_folders_parentFolderUri` ON `folders` (`parentFolderUri`)")
+
+                db.execSQL("CREATE TABLE IF NOT EXISTS `progress` (`chapterUri` TEXT NOT NULL, `positionMs` INTEGER NOT NULL, `lastSourceType` TEXT, `lastSourceKey` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`chapterUri`))")
             }
         }
     }

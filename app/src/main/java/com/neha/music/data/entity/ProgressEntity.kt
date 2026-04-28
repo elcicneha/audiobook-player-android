@@ -2,23 +2,13 @@ package com.neha.music.data.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
-import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
 
-@Entity(
-    tableName = "progress",
-    foreignKeys = [
-        ForeignKey(
-            entity = BookEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["bookId"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ]
-)
+@Entity(tableName = "progress")
 data class ProgressEntity(
-    @PrimaryKey @ColumnInfo(name = "bookId") val bookId: Long,
-    @ColumnInfo(name = "fileIndex") val fileIndex: Int,
-    @ColumnInfo(name = "positionMs") val positionMs: Long,
-    @ColumnInfo(name = "updatedAt") val updatedAt: Long
+    @PrimaryKey @ColumnInfo("chapterUri") val chapterUri: String,
+    @ColumnInfo("positionMs") val positionMs: Long,
+    @ColumnInfo("lastSourceType") val lastSourceType: String?,
+    @ColumnInfo("lastSourceKey") val lastSourceKey: String?,
+    @ColumnInfo("updatedAt") val updatedAt: Long,
 )

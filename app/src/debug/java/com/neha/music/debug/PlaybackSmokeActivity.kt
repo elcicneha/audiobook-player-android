@@ -25,16 +25,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
-import com.neha.music.data.dao.BookDao
-import com.neha.music.data.entity.BookEntity
-import com.neha.music.playback.CurrentBook
 import com.neha.music.playback.PlaybackController
 import com.neha.music.ui.theme.MusicTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * DEBUG-ONLY harness for Phase 2 manual UAT.
@@ -61,7 +56,6 @@ import kotlinx.coroutines.withContext
 class PlaybackSmokeActivity : ComponentActivity() {
 
     @Inject lateinit var playbackController: PlaybackController
-    @Inject lateinit var bookDao: BookDao
 
     private val requestAudioPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* no-op; user retries playback */ }
@@ -73,26 +67,10 @@ class PlaybackSmokeActivity : ComponentActivity() {
         ) {
             requestAudioPermission.launch(Manifest.permission.READ_MEDIA_AUDIO)
         }
-        // Insert sentinel Book row first (FK target for ProgressEntity.bookId), then
-        // mark it current so ProgressWriter can persist progress without a FK violation.
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                bookDao.insert(
-                    BookEntity(
-                        id = SENTINEL_BOOK_ID,
-                        title = "Smoke Test",
-                        author = null,
-                        folderUri = "file:///sdcard/Music/",
-                        coverUri = null,
-                        coverOverrideUri = null,
-                        playbackSpeed = 1.0f,
-                        addedAt = System.currentTimeMillis(),
-                        lastPlayedAt = null
-                    )
-                )
-            }
-            CurrentBook.set(SENTINEL_BOOK_ID)
-        }
+        // Phase 3.1 schema reshape removed BookEntity (replaced by lazy LibraryItemEntity).
+        // The Phase 2 sentinel-book harness is no longer needed — Phase 2 UAT is done. Progress
+        // is now keyed by chapter URI directly; ProgressWriter handles its own CurrentBook
+        // context after plan 03.1-01 Task 3 lands.
         setContent {
             MusicTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -140,7 +118,6 @@ class PlaybackSmokeActivity : ComponentActivity() {
     }
 
     companion object {
-        const val SENTINEL_BOOK_ID = 1L
         const val URI_MP3 = "file:///sdcard/Music/sample.mp3"
         const val URI_M4A = "file:///sdcard/Music/sample.m4a"
         const val URI_M4B = "file:///sdcard/Music/sample.m4b"
