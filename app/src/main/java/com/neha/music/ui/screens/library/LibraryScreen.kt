@@ -23,10 +23,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
@@ -71,11 +75,16 @@ fun LibraryScreen(
     val currentFolder by viewModel.currentFolder.collectAsState()
     val viewMode by viewModel.viewMode.collectAsState()
     val recentItems by viewModel.recentItems.collectAsState()
+    val mainSection by viewModel.mainSection.collectAsState()
 
-    // System back: pop one level of folder navigation when inside the Folders tab. Disabled
-    // at the SAF tree root and on the Albums tab so back falls through to the host (which
-    // closes the app at the Library screen — correct behavior per Android norms).
-    BackHandler(enabled = canUp && tab == LibraryTab.FOLDERS) {
+    // System back: pop one level of folder navigation when inside Library → Folders tab.
+    // Disabled on Home / Albums / at the SAF tree root so back falls through to the host
+    // (which closes the app at the start screen — correct behavior per Android norms).
+    BackHandler(
+        enabled = canUp &&
+            mainSection == MainSection.LIBRARY &&
+            tab == LibraryTab.FOLDERS,
+    ) {
         viewModel.navigateUp()
     }
 
@@ -124,9 +133,19 @@ fun LibraryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Library", style = MaterialTheme.typography.titleLarge) },
+                title = {
+                    Text(
+                        text = when (mainSection) {
+                            MainSection.HOME -> "Home"
+                            MainSection.LIBRARY -> "Library"
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                },
                 actions = {
-                    if (rootTreeUri != null && tab == LibraryTab.ALBUMS) {
+                    if (rootTreeUri != null &&
+                        mainSection == MainSection.LIBRARY &&
+                        tab == LibraryTab.ALBUMS) {
                         ViewModeToggleAction(
                             viewMode = viewMode,
                             onToggle = { viewModel.toggleViewMode() },
@@ -134,6 +153,22 @@ fun LibraryScreen(
                     }
                 },
             )
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = mainSection == MainSection.HOME,
+                    onClick = { viewModel.selectMainSection(MainSection.HOME) },
+                    icon = { Icon(Icons.Outlined.Home, contentDescription = null) },
+                    label = { Text("Home") },
+                )
+                NavigationBarItem(
+                    selected = mainSection == MainSection.LIBRARY,
+                    onClick = { viewModel.selectMainSection(MainSection.LIBRARY) },
+                    icon = { Icon(Icons.Outlined.LibraryMusic, contentDescription = null) },
+                    label = { Text("Library") },
+                )
+            }
         },
     ) { padding ->
         Column(
@@ -153,7 +188,24 @@ fun LibraryScreen(
                 return@Column
             }
 
-            // Scan state row + Re-pick / Open Player controls.
+            if (mainSection == MainSection.HOME) {
+                HomeContent(
+                    recentItems = recentItems,
+                    onCardClick = { item ->
+                        viewModel.resume(item, onPlaybackStarted = onOpenPlayer)
+                    },
+                    onCardRemove = { item ->
+                        viewModel.removeFromContinueListening(item)
+                    },
+                    onOpenPlayer = onOpenPlayer,
+                    onBrowseLibrary = { viewModel.selectMainSection(MainSection.LIBRARY) },
+                )
+                return@Column
+            }
+
+            // ----- Library section -----
+
+            // Scan state row + Re-pick library control.
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 when (val s = scanState) {
                     ScanState.Idle -> Text("Idle", style = MaterialTheme.typography.bodyMedium)
@@ -174,26 +226,8 @@ fun LibraryScreen(
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { treeLauncher.launch(null) }) { Text("Re-pick root") }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = onOpenPlayer) { Text("Open Player") }
                 }
             }
-
-            // Continue Listening rail — only when there is something to resume.
-            if (recentItems.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                ContinueListeningRail(
-                    items = recentItems,
-                    onCardClick = { item ->
-                        viewModel.resume(item, onPlaybackStarted = onOpenPlayer)
-                    },
-                    onCardRemove = { item ->
-                        viewModel.removeFromContinueListening(item)
-                    },
-                )
-            }
-
-            Spacer(Modifier.height(24.dp))
 
             // Tabs.
             PrimaryTabRow(
@@ -255,6 +289,39 @@ fun LibraryScreen(
                     },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeContent(
+    recentItems: List<com.neha.music.library.RecentItemUi>,
+    onCardClick: (com.neha.music.library.RecentItemUi) -> Unit,
+    onCardRemove: (com.neha.music.library.RecentItemUi) -> Unit,
+    onOpenPlayer: () -> Unit,
+    onBrowseLibrary: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (recentItems.isEmpty()) {
+            EmptyState(
+                icon = Icons.Outlined.LibraryMusic,
+                heading = "Nothing to resume yet",
+                body = "Start a book from your library and it'll appear here.",
+                ctaLabel = "Open Library",
+                onCta = onBrowseLibrary,
+                modifier = Modifier.fillMaxSize(),
+            )
+            return
+        }
+        Spacer(Modifier.height(8.dp))
+        ContinueListeningRail(
+            items = recentItems,
+            onCardClick = onCardClick,
+            onCardRemove = onCardRemove,
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(modifier = Modifier.padding(horizontal = 16.dp)) {
+            TextButton(onClick = onOpenPlayer) { Text("Open Player") }
         }
     }
 }

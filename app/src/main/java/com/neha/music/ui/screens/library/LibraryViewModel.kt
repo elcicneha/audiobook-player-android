@@ -27,6 +27,9 @@ import kotlinx.coroutines.launch
 
 enum class LibraryTab { FOLDERS, ALBUMS }
 
+/** Bottom-nav top-level destinations. Session state — not persisted. */
+enum class MainSection { HOME, LIBRARY }
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
@@ -51,6 +54,13 @@ class LibraryViewModel @Inject constructor(
             val saved = prefs.flow.first().folderPathStack
             if (saved.isNotEmpty()) pathStack.value = saved
         }
+        // Pick the initial bottom-nav section based on whether there's anything to resume.
+        // First non-stale emission of the rail decides: empty → Library, non-empty → Home.
+        // Runs once; subsequent changes don't override the user's manual selection.
+        viewModelScope.launch {
+            val initialRail = repository.observeRecentPlayed(limit = 5).first()
+            if (initialRail.isEmpty()) _mainSection.value = MainSection.LIBRARY
+        }
     }
 
     val currentFolder: StateFlow<String?> = pathStack
@@ -70,6 +80,11 @@ class LibraryViewModel @Inject constructor(
 
     private val _tab = MutableStateFlow(LibraryTab.FOLDERS)
     val tab: StateFlow<LibraryTab> = _tab
+
+    private val _mainSection = MutableStateFlow(MainSection.HOME)
+    val mainSection: StateFlow<MainSection> = _mainSection
+
+    fun selectMainSection(section: MainSection) { _mainSection.value = section }
 
     /**
      * View-mode for the Albums tab (LIB-07/LIB-08). Sourced from DataStore via
