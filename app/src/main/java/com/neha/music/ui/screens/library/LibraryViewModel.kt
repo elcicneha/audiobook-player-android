@@ -141,6 +141,65 @@ class LibraryViewModel @Inject constructor(
      * [PlaybackController.playFromChapter]. The optional [onPlaybackStarted] callback
      * fires after `playFromChapter` returns (used by the screen to navigate to Player).
      */
+    /**
+     * Plays a folder's direct chapters. Used by the Folders-tab "Play" button and by
+     * tap-to-play on a [TreeNode.Chapter] row (which passes [startChapterUri]).
+     */
+    fun playFolder(
+        folderUri: String,
+        displayName: String,
+        startChapterUri: String? = null,
+        onPlaybackStarted: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val chapters = repository.listFolderChapters(folderUri)
+            if (chapters.isEmpty()) return@launch
+            val author = chapters.firstOrNull()?.albumArtist
+                ?: chapters.firstOrNull()?.artist
+            val seed = (displayName + (author ?: "")).hashCode()
+            val item = repository.getOrCreateLibraryItem(
+                sourceType = "FOLDER",
+                sourceKey = folderUri,
+                displayTitle = displayName,
+                displayAuthor = author,
+                paletteSeed = seed,
+            )
+            val startUri = startChapterUri ?: chapters.first().uri
+            playbackController.playFromChapter(
+                sourceType = "FOLDER",
+                sourceKey = folderUri,
+                libraryItemId = item.id,
+                chapters = chapters,
+                chapterUri = startUri,
+                startPositionMs = 0L,
+            )
+            onPlaybackStarted()
+        }
+    }
+
+    /**
+     * Plays the chapter's parent folder starting at this chapter. Looks up
+     * [ChapterEntity.parentFolderUri] via the repository.
+     */
+    fun playChapter(
+        chapterUri: String,
+        chapterDisplayName: String,
+        onPlaybackStarted: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val chapter = repository.getChapterByUri(chapterUri) ?: return@launch
+            val folderUri = chapter.parentFolderUri
+            val folderName = repository.getFolderDisplayName(folderUri)
+                ?: folderUri.substringAfterLast('/').ifEmpty { chapterDisplayName }
+            playFolder(
+                folderUri = folderUri,
+                displayName = folderName,
+                startChapterUri = chapterUri,
+                onPlaybackStarted = onPlaybackStarted,
+            )
+        }
+    }
+
     fun resume(item: RecentItemUi, onPlaybackStarted: () -> Unit = {}) {
         viewModelScope.launch {
             val chapters = when (item.item.sourceType) {

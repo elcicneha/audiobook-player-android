@@ -212,13 +212,7 @@ fun LibraryScreen(
                     currentFolder = currentFolder,
                     tree = tree,
                     onUp = { viewModel.navigateUp() },
-                    onFolderClick = { node ->
-                        // Single-tap drills into the folder via DetailScreen route. The
-                        // existing in-place tree navigation stays available via the
-                        // LibraryItemDetail container path (plan 06).
-                        onOpenItem("FOLDER", node.folderUri)
-                    },
-                    onFolderDrillIn = { node -> viewModel.navigateInto(node.folderUri) },
+                    onFolderClick = { node -> viewModel.navigateInto(node.folderUri) },
                     onPickCover = { node ->
                         selectedFolderForCover.value = node.folderUri to node.displayName
                         pickImageLauncher.launch(
@@ -228,7 +222,18 @@ fun LibraryScreen(
                         )
                     },
                     onPlayFolder = { node ->
-                        Log.i("LibraryScreen", "Play folder requested: ${node.folderUri}")
+                        viewModel.playFolder(
+                            folderUri = node.folderUri,
+                            displayName = node.displayName,
+                            onPlaybackStarted = onOpenPlayer,
+                        )
+                    },
+                    onChapterClick = { node ->
+                        viewModel.playChapter(
+                            chapterUri = node.chapterUri,
+                            chapterDisplayName = node.displayName,
+                            onPlaybackStarted = onOpenPlayer,
+                        )
                     },
                 )
                 LibraryTab.ALBUMS -> AlbumsTabContent(
@@ -250,9 +255,9 @@ private fun FoldersTabContent(
     tree: List<TreeNode>,
     onUp: () -> Unit,
     onFolderClick: (TreeNode.Folder) -> Unit,
-    onFolderDrillIn: (TreeNode.Folder) -> Unit,
     onPickCover: (TreeNode.Folder) -> Unit,
     onPlayFolder: (TreeNode.Folder) -> Unit,
+    onChapterClick: (TreeNode.Chapter) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -295,11 +300,13 @@ private fun FoldersTabContent(
                         is TreeNode.Folder -> FolderRow(
                             node = node,
                             onClick = { onFolderClick(node) },
-                            onDrillIn = { onFolderDrillIn(node) },
                             onPickCover = { onPickCover(node) },
                             onPlay = { onPlayFolder(node) },
                         )
-                        is TreeNode.Chapter -> ChapterRow(node)
+                        is TreeNode.Chapter -> ChapterRow(
+                            node = node,
+                            onClick = { onChapterClick(node) },
+                        )
                     }
                 }
             }
@@ -341,7 +348,6 @@ private fun AlbumsTabContent(
 private fun FolderRow(
     node: TreeNode.Folder,
     onClick: () -> Unit,
-    onDrillIn: () -> Unit,
     onPickCover: () -> Unit,
     onPlay: () -> Unit,
 ) {
@@ -375,7 +381,6 @@ private fun FolderRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(onClick = onDrillIn) { Text("Open") }
         TextButton(onClick = onPickCover) { Text("Cover") }
         if (node.hasDirectAudio) {
             TextButton(onClick = onPlay) { Text("Play") }
@@ -425,10 +430,11 @@ private fun AlbumRow(album: AlbumGroup, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ChapterRow(node: TreeNode.Chapter) {
+private fun ChapterRow(node: TreeNode.Chapter, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

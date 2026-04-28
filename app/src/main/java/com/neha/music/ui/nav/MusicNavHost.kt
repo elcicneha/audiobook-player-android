@@ -38,13 +38,12 @@ fun MusicNavHost() {
                     onOpenPlayer = { backStack.add(Routes.Player) },
                 )
             }
-            entry<Routes.LibraryItemDetail> { _ ->
-                // Nav3 1.1.1 + lifecycle-viewmodel-navigation3 auto-populates SavedStateHandle
-                // from the serializable Routes.LibraryItemDetail property names ("sourceType",
-                // "sourceKey"); the VM reads them directly. No assisted injection needed.
+            entry<Routes.LibraryItemDetail> { key ->
                 LibraryItemDetailScreen(
-                    onOpenChild = { type, key ->
-                        backStack.add(Routes.LibraryItemDetail(type, key))
+                    sourceType = key.sourceType,
+                    sourceKey = key.sourceKey,
+                    onOpenChild = { type, k ->
+                        backStack.add(Routes.LibraryItemDetail(type, k))
                     },
                     onPlaybackStarted = { backStack.add(Routes.Player) },
                     onBack = { backStack.removeAt(backStack.lastIndex) },

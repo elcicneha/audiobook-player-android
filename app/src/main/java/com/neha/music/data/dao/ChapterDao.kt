@@ -44,9 +44,10 @@ interface ChapterDao {
 
     @Query(
         """
-        SELECT * FROM chapters
-        WHERE album = :album
-          AND COALESCE(NULLIF(albumArtist, ''), artist) = :albumArtist
+        SELECT c.* FROM chapters c
+        LEFT JOIN folders f ON f.folderUri = c.parentFolderUri
+        WHERE COALESCE(NULLIF(c.album, ''), f.displayName) = :album
+          AND COALESCE(NULLIF(c.albumArtist, ''), NULLIF(c.artist, ''), 'Unknown') = :albumArtist
         """
     )
     suspend fun listAlbumChapters(albumArtist: String, album: String): List<ChapterEntity>

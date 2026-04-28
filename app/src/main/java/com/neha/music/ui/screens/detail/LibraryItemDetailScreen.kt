@@ -24,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -37,11 +38,16 @@ import com.neha.music.ui.components.EmptyState
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryItemDetailScreen(
+    sourceType: String,
+    sourceKey: String,
     onOpenChild: (sourceType: String, sourceKey: String) -> Unit,
     onPlaybackStarted: () -> Unit,
     onBack: () -> Unit,
     viewModel: LibraryItemDetailViewModel = hiltViewModel(),
 ) {
+    LaunchedEffect(sourceType, sourceKey) {
+        viewModel.start(sourceType, sourceKey)
+    }
     val mode by viewModel.mode.collectAsState()
     val nowPlayingUri by viewModel.currentlyPlayingChapterUri.collectAsState()
 

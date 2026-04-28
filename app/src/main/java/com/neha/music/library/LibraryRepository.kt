@@ -203,6 +203,11 @@ class LibraryRepository @Inject constructor(
                     .thenBy(NaturalOrderComparator) { it.displayName }
             )
 
+    suspend fun getChapterByUri(uri: String): ChapterEntity? = chapterDao.getByUri(uri)
+
+    suspend fun getFolderDisplayName(folderUri: String): String? =
+        folderDao.getByUri(folderUri)?.displayName
+
     suspend fun listFolderChapters(folderUri: String): List<ChapterEntity> =
         chapterDao.listDirectChapters(folderUri)
             .sortedWith(

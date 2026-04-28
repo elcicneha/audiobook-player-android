@@ -1,6 +1,5 @@
 package com.neha.music.ui.screens.detail
 
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.neha.music.data.dao.FolderDao
@@ -20,28 +19,24 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/**
- * ViewModel for [LibraryItemDetailScreen]. Materialises a LibraryItem (leaf folder /
- * album), or renders a container-folder mixed child list without materialising one.
- *
- * Route args ("sourceType", "sourceKey") are auto-populated into [SavedStateHandle]
- * by Nav3 1.1.1 + lifecycle-viewmodel-navigation3 from the serializable
- * [com.neha.music.ui.nav.Routes.LibraryItemDetail] property names.
- */
 @HiltViewModel
 class LibraryItemDetailViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val progressDao: ProgressDao,
     private val folderDao: FolderDao,
     private val playbackController: PlaybackController,
-    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val sourceType: String = checkNotNull(savedStateHandle["sourceType"]) {
-        "LibraryItemDetailViewModel: missing 'sourceType' in SavedStateHandle"
-    }
-    private val sourceKey: String = checkNotNull(savedStateHandle["sourceKey"]) {
-        "LibraryItemDetailViewModel: missing 'sourceKey' in SavedStateHandle"
+    private var sourceType: String = ""
+    private var sourceKey: String = ""
+    private var started = false
+
+    fun start(sourceType: String, sourceKey: String) {
+        if (started) return
+        started = true
+        this.sourceType = sourceType
+        this.sourceKey = sourceKey
+        load()
     }
 
     sealed interface Mode {
@@ -79,8 +74,6 @@ class LibraryItemDetailViewModel @Inject constructor(
     val currentlyPlayingChapterUri: StateFlow<String?> = playbackController.state
         .map { it.activeChapterUri }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    init { load() }
 
     private fun load() {
         viewModelScope.launch {
