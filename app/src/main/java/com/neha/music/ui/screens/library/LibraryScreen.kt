@@ -6,7 +6,6 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,15 +20,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,25 +41,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil3.compose.AsyncImage
 import com.neha.music.library.AlbumGroup
 import com.neha.music.library.ScanState
 import com.neha.music.library.TreeNode
+import com.neha.music.prefs.LibraryViewMode
+import com.neha.music.ui.components.CoverArt
+import com.neha.music.ui.components.EmptyState
 import java.io.File
 
-private fun colorFromSeed(seed: Int): Color {
-    val hue = ((seed.toLong() and 0xFFFFFFFFL) % 360L).toFloat()
-    return Color.hsv(hue, 0.55f, 0.75f)
-}
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
+    onOpenItem: (sourceType: String, sourceKey: String) -> Unit,
     onOpenPlayer: () -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
@@ -67,6 +68,8 @@ fun LibraryScreen(
     val tab by viewModel.tab.collectAsState()
     val canUp by viewModel.canNavigateUp.collectAsState()
     val currentFolder by viewModel.currentFolder.collectAsState()
+    val viewMode by viewModel.viewMode.collectAsState()
+    val recentItems by viewModel.recentItems.collectAsState()
 
     val selectedFolderForCover = remember { mutableStateOf<Pair<String, String>?>(null) }
 
@@ -110,118 +113,193 @@ fun LibraryScreen(
         }
     }
 
-    Scaffold { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Library", style = MaterialTheme.typography.titleLarge) },
+                actions = {
+                    if (rootTreeUri != null && tab == LibraryTab.ALBUMS) {
+                        ViewModeToggleAction(
+                            viewMode = viewMode,
+                            onToggle = { viewModel.toggleViewMode() },
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
             if (rootTreeUri == null) {
-                Column(
+                EmptyState(
+                    icon = Icons.Outlined.FolderOpen,
+                    heading = "No library yet",
+                    body = "Pick the folder where your audiobooks live to get started.",
+                    ctaLabel = "Pick library folder",
+                    onCta = { treeLauncher.launch(null) },
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("No library yet")
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = { treeLauncher.launch(null) }) { Text("Pick library folder") }
-                }
-            } else {
+                )
+                return@Column
+            }
+
+            // Scan state row + Re-pick / Open Player controls.
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 when (val s = scanState) {
-                    ScanState.Idle -> Text("Idle", style = MaterialTheme.typography.bodySmall)
+                    ScanState.Idle -> Text("Idle", style = MaterialTheme.typography.bodyMedium)
                     is ScanState.Scanning -> Text(
-                        "Scanning: ${s.chaptersFound} chapters",
-                        style = MaterialTheme.typography.bodySmall,
+                        "Scanning… ${s.chaptersFound} chapters",
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                     is ScanState.Completed -> Text(
-                        "Scan complete: ${s.chaptersFound} chapters",
-                        style = MaterialTheme.typography.bodySmall,
+                        "Scan complete · ${s.chaptersFound} chapters",
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                     is ScanState.Error -> Text(
                         "Scan error: ${s.message}",
                         color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { treeLauncher.launch(null) }) { Text("Re-pick root") }
+                    TextButton(onClick = { treeLauncher.launch(null) }) { Text("Re-pick root") }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = onOpenPlayer) { Text("Open Player") }
+                    TextButton(onClick = onOpenPlayer) { Text("Open Player") }
                 }
-                Spacer(Modifier.height(8.dp))
-                PrimaryTabRow(selectedTabIndex = tab.ordinal) {
-                    Tab(
-                        selected = tab == LibraryTab.FOLDERS,
-                        onClick = { viewModel.selectTab(LibraryTab.FOLDERS) },
-                        text = { Text("Folders") },
-                    )
-                    Tab(
-                        selected = tab == LibraryTab.ALBUMS,
-                        onClick = { viewModel.selectTab(LibraryTab.ALBUMS) },
-                        text = { Text("Albums (${albums.size})") },
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
+            }
 
-                when (tab) {
-                    LibraryTab.FOLDERS -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (canUp) {
-                                TextButton(onClick = { viewModel.navigateUp() }) { Text("< Up") }
-                            } else {
-                                Text("(root)", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                currentFolder ?: "(SAF root)",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                            )
-                        }
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            // Continue Listening rail — only when there is something to resume.
+            if (recentItems.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                ContinueListeningRail(
+                    items = recentItems,
+                    onCardClick = { item ->
+                        viewModel.resume(item, onPlaybackStarted = onOpenPlayer)
+                    },
+                )
+            }
 
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(
-                                items = tree,
-                                key = { node ->
-                                    when (node) {
-                                        is TreeNode.Folder -> "F:" + node.folderUri
-                                        is TreeNode.Chapter -> "C:" + node.chapterUri
-                                    }
-                                },
-                            ) { node ->
-                                when (node) {
-                                    is TreeNode.Folder -> FolderRow(
-                                        node = node,
-                                        onClick = { viewModel.navigateInto(node.folderUri) },
-                                        onPickCover = {
-                                            selectedFolderForCover.value = node.folderUri to node.displayName
-                                            pickImageLauncher.launch(
-                                                PickVisualMediaRequest(
-                                                    ActivityResultContracts.PickVisualMedia.ImageOnly
-                                                )
-                                            )
-                                        },
-                                        onPlay = {
-                                            Log.i("LibraryScreen", "Play folder requested: ${node.folderUri}")
-                                        },
-                                    )
-                                    is TreeNode.Chapter -> ChapterRow(node)
-                                }
-                            }
-                        }
-                    }
-                    LibraryTab.ALBUMS -> {
-                        if (albums.isEmpty()) {
-                            Text(
-                                "No albums detected. Files need ALBUM tags to appear here.",
-                                style = MaterialTheme.typography.bodySmall,
+            Spacer(Modifier.height(24.dp))
+
+            // Tabs.
+            PrimaryTabRow(
+                selectedTabIndex = tab.ordinal,
+                indicator = {
+                    TabRowDefaults.PrimaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(tab.ordinal, matchContentSize = true),
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                },
+            ) {
+                Tab(
+                    selected = tab == LibraryTab.FOLDERS,
+                    onClick = { viewModel.selectTab(LibraryTab.FOLDERS) },
+                    text = { Text("Folders") },
+                )
+                Tab(
+                    selected = tab == LibraryTab.ALBUMS,
+                    onClick = { viewModel.selectTab(LibraryTab.ALBUMS) },
+                    text = { Text("Albums (${albums.size})") },
+                )
+            }
+
+            when (tab) {
+                LibraryTab.FOLDERS -> FoldersTabContent(
+                    canUp = canUp,
+                    currentFolder = currentFolder,
+                    tree = tree,
+                    onUp = { viewModel.navigateUp() },
+                    onFolderClick = { node ->
+                        // Single-tap drills into the folder via DetailScreen route. The
+                        // existing in-place tree navigation stays available via the
+                        // LibraryItemDetail container path (plan 06).
+                        onOpenItem("FOLDER", node.folderUri)
+                    },
+                    onFolderDrillIn = { node -> viewModel.navigateInto(node.folderUri) },
+                    onPickCover = { node ->
+                        selectedFolderForCover.value = node.folderUri to node.displayName
+                        pickImageLauncher.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly
                             )
-                        } else {
-                            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                items(
-                                    items = albums,
-                                    key = { it.albumArtist + "::" + it.album },
-                                ) { album -> AlbumRow(album) }
-                            }
+                        )
+                    },
+                    onPlayFolder = { node ->
+                        Log.i("LibraryScreen", "Play folder requested: ${node.folderUri}")
+                    },
+                )
+                LibraryTab.ALBUMS -> AlbumsTabContent(
+                    albums = albums,
+                    viewMode = viewMode,
+                    onAlbumClick = { album ->
+                        onOpenItem("ALBUM", "${album.albumArtist}::${album.album}")
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FoldersTabContent(
+    canUp: Boolean,
+    currentFolder: String?,
+    tree: List<TreeNode>,
+    onUp: () -> Unit,
+    onFolderClick: (TreeNode.Folder) -> Unit,
+    onFolderDrillIn: (TreeNode.Folder) -> Unit,
+    onPickCover: (TreeNode.Folder) -> Unit,
+    onPlayFolder: (TreeNode.Folder) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (canUp) {
+                TextButton(onClick = onUp) { Text("< Up") }
+            } else {
+                Text("(root)", style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = currentFolder ?: "(SAF root)",
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        HorizontalDivider()
+
+        if (tree.isEmpty()) {
+            EmptyState(
+                icon = Icons.Outlined.FolderOpen,
+                heading = "Nothing here",
+                body = "This folder has no audio files or sub-folders.",
+            )
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(
+                    items = tree,
+                    key = { node ->
+                        when (node) {
+                            is TreeNode.Folder -> "F:" + node.folderUri
+                            is TreeNode.Chapter -> "C:" + node.chapterUri
                         }
+                    },
+                ) { node ->
+                    when (node) {
+                        is TreeNode.Folder -> FolderRow(
+                            node = node,
+                            onClick = { onFolderClick(node) },
+                            onDrillIn = { onFolderDrillIn(node) },
+                            onPickCover = { onPickCover(node) },
+                            onPlay = { onPlayFolder(node) },
+                        )
+                        is TreeNode.Chapter -> ChapterRow(node)
                     }
                 }
             }
@@ -230,26 +308,32 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun CoverArt(
-    overrideUri: String?,
-    coverPath: String?,
-    fallbackSeed: Int,
-    modifier: Modifier = Modifier,
+private fun AlbumsTabContent(
+    albums: List<AlbumGroup>,
+    viewMode: LibraryViewMode,
+    onAlbumClick: (AlbumGroup) -> Unit,
 ) {
-    val source: Any? = overrideUri ?: coverPath?.let { File(it) }
-    if (source != null) {
-        AsyncImage(
-            model = source,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier.clip(RoundedCornerShape(4.dp)),
+    if (albums.isEmpty()) {
+        EmptyState(
+            icon = Icons.Outlined.LibraryMusic,
+            heading = "No albums yet",
+            body = "Files need an ALBUM tag to appear here. Folder view shows everything.",
         )
-    } else {
-        Box(
-            modifier = modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(colorFromSeed(fallbackSeed)),
+        return
+    }
+    when (viewMode) {
+        LibraryViewMode.GRID -> LibraryAlbumsGrid(
+            albums = albums,
+            onAlbumClick = onAlbumClick,
         )
+        LibraryViewMode.LIST -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(
+                items = albums,
+                key = { it.albumArtist + "::" + it.album },
+            ) { album ->
+                AlbumRow(album = album, onClick = { onAlbumClick(album) })
+            }
+        }
     }
 }
 
@@ -257,6 +341,7 @@ private fun CoverArt(
 private fun FolderRow(
     node: TreeNode.Folder,
     onClick: () -> Unit,
+    onDrillIn: () -> Unit,
     onPickCover: () -> Unit,
     onPlay: () -> Unit,
 ) {
@@ -264,23 +349,33 @@ private fun FolderRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverArt(
-            overrideUri = node.coverOverrideUri,
+            coverOverrideUri = node.coverOverrideUri,
             coverPath = node.coverPath,
-            fallbackSeed = node.folderUri.hashCode(),
-            modifier = Modifier.size(40.dp),
+            paletteSeed = node.folderUri.hashCode(),
+            fallbackInitial = node.displayName.firstOrNull()?.toString() ?: "?",
+            modifier = Modifier.size(56.dp),
+            cornerRadius = 8.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(node.displayName, style = MaterialTheme.typography.titleSmall)
             Text(
-                if (node.hasDirectAudio) "folder · has audio" else "folder",
-                style = MaterialTheme.typography.bodySmall,
+                text = node.displayName,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (node.hasDirectAudio) "folder · has audio" else "folder",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        TextButton(onClick = onDrillIn) { Text("Open") }
         TextButton(onClick = onPickCover) { Text("Cover") }
         if (node.hasDirectAudio) {
             TextButton(onClick = onPlay) { Text("Play") }
@@ -289,53 +384,78 @@ private fun FolderRow(
 }
 
 @Composable
-private fun AlbumRow(album: AlbumGroup) {
+private fun AlbumRow(album: AlbumGroup, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverArt(
-            overrideUri = null,
+            coverOverrideUri = null,
             coverPath = album.coverPath,
-            fallbackSeed = (album.albumArtist + "::" + album.album).hashCode(),
-            modifier = Modifier.size(40.dp),
+            paletteSeed = (album.albumArtist + "::" + album.album).hashCode(),
+            fallbackInitial = album.album.firstOrNull()?.toString() ?: "?",
+            modifier = Modifier.size(56.dp),
+            cornerRadius = 8.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(album.album, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = album.album,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             val totalMin = album.totalDurationMs / 60_000L
             val h = totalMin / 60
             val m = totalMin % 60
             val length = if (h > 0) "${h}h ${m}m" else "${m}m"
             Text(
-                "${album.albumArtist} · ${album.chapterCount} tracks · $length",
-                style = MaterialTheme.typography.bodySmall,
+                text = "${album.albumArtist} · ${album.chapterCount} tracks · $length",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        TextButton(onClick = {
-            Log.i("LibraryScreen", "Play album requested: ${album.albumArtist}::${album.album}")
-        }) { Text("Play") }
     }
 }
 
 @Composable
 private fun ChapterRow(node: TreeNode.Chapter) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverArt(
-            overrideUri = null,
+            coverOverrideUri = null,
             coverPath = node.coverPath,
-            fallbackSeed = node.chapterUri.hashCode(),
-            modifier = Modifier.size(40.dp),
+            paletteSeed = node.chapterUri.hashCode(),
+            fallbackInitial = node.displayName.firstOrNull()?.toString() ?: "?",
+            modifier = Modifier.size(56.dp),
+            cornerRadius = 8.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(node.displayName, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = node.displayName,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             val mins = node.durationMs / 60_000L
             val secs = (node.durationMs / 1_000L) % 60L
-            Text(String.format("%d:%02d", mins, secs), style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = String.format("%d:%02d", mins, secs),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

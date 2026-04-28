@@ -40,7 +40,10 @@ fun MusicNavHost() {
         entryProvider = entryProvider {
             entry(Routes.Library) {
                 LibraryScreen(
-                    onOpenPlayer = { backStack.add(Routes.Player) }
+                    onOpenItem = { sourceType, sourceKey ->
+                        backStack.add(Routes.LibraryItemDetail(sourceType, sourceKey))
+                    },
+                    onOpenPlayer = { backStack.add(Routes.Player) },
                 )
             }
             entry<Routes.LibraryItemDetail> { route ->
