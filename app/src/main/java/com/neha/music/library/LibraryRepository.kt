@@ -5,6 +5,7 @@ import com.neha.music.data.dao.AlbumRow
 import com.neha.music.data.dao.ChapterDao
 import com.neha.music.data.dao.FolderDao
 import com.neha.music.data.dao.LibraryItemDao
+import com.neha.music.data.dao.ProgressDao
 import com.neha.music.data.db.AppDatabase
 import com.neha.music.data.entity.ChapterEntity
 import com.neha.music.data.entity.FolderEntity
@@ -42,6 +43,7 @@ class LibraryRepository @Inject constructor(
     private val libraryItemDao: LibraryItemDao,
     private val chapterDao: ChapterDao,
     private val folderDao: FolderDao,
+    private val progressDao: ProgressDao,
     private val coverCache: CoverCache,
 ) {
 
@@ -247,6 +249,68 @@ class LibraryRepository @Inject constructor(
 
     suspend fun markFoldersWithDirectAudio(folderUris: List<String>) {
         folderDao.markFoldersWithDirectAudio(folderUris)
+    }
+
+    // ----- Continue Listening (LIB-06) ---------------------------------------------------
+
+    /**
+     * Emits the [limit] most-recently-played LibraryItems (those with `lastPlayedAt != null`),
+     * each projected into a [RecentItemUi] containing its resume-target chapter, book-level
+     * position, and cover path.
+     *
+     * The [distinctUntilChanged] guard prevents the carousel from re-emitting on every 5s
+     * ProgressWriter tick — only changes to the *set* of items or their `lastPlayedAt` order
+     * propagate. Per-card progress staleness up to 5s is accepted (RESEARCH Pitfall 4).
+     *
+     * Per-item lookups (chapter list + most-recent progress + cover-path stat) run on
+     * [Dispatchers.Default] via [flowOn].
+     */
+    fun observeRecentPlayed(limit: Int = 5): Flow<List<RecentItemUi>> =
+        libraryItemDao.observeAll()
+            .map { items -> items.filter { it.lastPlayedAt != null }.take(limit) }
+            .distinctUntilChanged { a, b ->
+                a.size == b.size && a.zip(b).all { (x, y) ->
+                    x.id == y.id && x.lastPlayedAt == y.lastPlayedAt
+                }
+            }
+            .map { items -> items.mapNotNull { toRecentItemUi(it) } }
+            .flowOn(Dispatchers.Default)
+
+    private suspend fun toRecentItemUi(item: LibraryItemEntity): RecentItemUi? {
+        val chapters: List<ChapterEntity> = when (item.sourceType) {
+            "FOLDER" -> listFolderChapters(item.sourceKey)
+            "ALBUM" -> {
+                val parts = item.sourceKey.split("::", limit = 2)
+                if (parts.size != 2) return null
+                listAlbumChapters(parts[0], parts[1])
+            }
+            else -> return null
+        }
+        if (chapters.isEmpty()) return null
+
+        val uris = chapters.map { it.uri }
+        val recent = progressDao.findMostRecentForChapters(uris) ?: return null
+
+        val resumeChapter = chapters.firstOrNull { it.uri == recent.chapterUri } ?: return null
+        val precedingDuration = chapters
+            .takeWhile { it.uri != resumeChapter.uri }
+            .sumOf { it.durationMs }
+        val bookDuration = chapters.sumOf { it.durationMs }
+        val bookPosition = precedingDuration + recent.positionMs
+
+        val coverPath = existingCoverPath(resumeChapter.uri)
+            ?: existingFolderSidecarPath(resumeChapter.parentFolderUri)
+
+        return RecentItemUi(
+            item = item,
+            resumeChapterUri = resumeChapter.uri,
+            resumeChapterDisplayName = resumeChapter.displayName,
+            resumePositionMs = recent.positionMs,
+            bookPositionMs = bookPosition,
+            bookDurationMs = bookDuration,
+            coverPath = coverPath,
+            coverOverrideUri = item.coverOverrideUri,
+        )
     }
 
 }
