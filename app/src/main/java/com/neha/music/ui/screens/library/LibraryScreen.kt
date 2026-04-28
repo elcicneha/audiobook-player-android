@@ -26,6 +26,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.neha.music.library.AlbumGroup
 import com.neha.music.library.ScanState
 import com.neha.music.library.TreeNode
 import java.io.File
@@ -60,6 +63,8 @@ fun LibraryScreen(
     val rootTreeUri by viewModel.rootTreeUri.collectAsState()
     val scanState by viewModel.scanState.collectAsState()
     val tree by viewModel.tree.collectAsState()
+    val albums by viewModel.albums.collectAsState()
+    val tab by viewModel.tab.collectAsState()
     val canUp by viewModel.canNavigateUp.collectAsState()
     val currentFolder by viewModel.currentFolder.collectAsState()
 
@@ -141,48 +146,81 @@ fun LibraryScreen(
                     Button(onClick = onOpenPlayer) { Text("Open Player") }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (canUp) {
-                        TextButton(onClick = { viewModel.navigateUp() }) { Text("< Up") }
-                    } else {
-                        Text("(root)", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        currentFolder ?: "(SAF root)",
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
+                PrimaryTabRow(selectedTabIndex = tab.ordinal) {
+                    Tab(
+                        selected = tab == LibraryTab.FOLDERS,
+                        onClick = { viewModel.selectTab(LibraryTab.FOLDERS) },
+                        text = { Text("Folders") },
+                    )
+                    Tab(
+                        selected = tab == LibraryTab.ALBUMS,
+                        onClick = { viewModel.selectTab(LibraryTab.ALBUMS) },
+                        text = { Text("Albums (${albums.size})") },
                     )
                 }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Spacer(Modifier.height(8.dp))
 
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(
-                        items = tree,
-                        key = { node ->
-                            when (node) {
-                                is TreeNode.Folder -> "F:" + node.folderUri
-                                is TreeNode.Chapter -> "C:" + node.chapterUri
+                when (tab) {
+                    LibraryTab.FOLDERS -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (canUp) {
+                                TextButton(onClick = { viewModel.navigateUp() }) { Text("< Up") }
+                            } else {
+                                Text("(root)", style = MaterialTheme.typography.bodySmall)
                             }
-                        },
-                    ) { node ->
-                        when (node) {
-                            is TreeNode.Folder -> FolderRow(
-                                node = node,
-                                onClick = { viewModel.navigateInto(node.folderUri) },
-                                onPickCover = {
-                                    selectedFolderForCover.value = node.folderUri to node.displayName
-                                    pickImageLauncher.launch(
-                                        PickVisualMediaRequest(
-                                            ActivityResultContracts.PickVisualMedia.ImageOnly
-                                        )
-                                    )
-                                },
-                                onPlay = {
-                                    Log.i("LibraryScreen", "Play folder requested: ${node.folderUri}")
-                                },
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                currentFolder ?: "(SAF root)",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
                             )
-                            is TreeNode.Chapter -> ChapterRow(node)
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            items(
+                                items = tree,
+                                key = { node ->
+                                    when (node) {
+                                        is TreeNode.Folder -> "F:" + node.folderUri
+                                        is TreeNode.Chapter -> "C:" + node.chapterUri
+                                    }
+                                },
+                            ) { node ->
+                                when (node) {
+                                    is TreeNode.Folder -> FolderRow(
+                                        node = node,
+                                        onClick = { viewModel.navigateInto(node.folderUri) },
+                                        onPickCover = {
+                                            selectedFolderForCover.value = node.folderUri to node.displayName
+                                            pickImageLauncher.launch(
+                                                PickVisualMediaRequest(
+                                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                                )
+                                            )
+                                        },
+                                        onPlay = {
+                                            Log.i("LibraryScreen", "Play folder requested: ${node.folderUri}")
+                                        },
+                                    )
+                                    is TreeNode.Chapter -> ChapterRow(node)
+                                }
+                            }
+                        }
+                    }
+                    LibraryTab.ALBUMS -> {
+                        if (albums.isEmpty()) {
+                            Text(
+                                "No albums detected. Files need ALBUM tags to appear here.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(
+                                    items = albums,
+                                    key = { it.albumArtist + "::" + it.album },
+                                ) { album -> AlbumRow(album) }
+                            }
                         }
                     }
                 }
@@ -247,6 +285,36 @@ private fun FolderRow(
         if (node.hasDirectAudio) {
             TextButton(onClick = onPlay) { Text("Play") }
         }
+    }
+}
+
+@Composable
+private fun AlbumRow(album: AlbumGroup) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(
+            overrideUri = null,
+            coverPath = album.coverPath,
+            fallbackSeed = (album.albumArtist + "::" + album.album).hashCode(),
+            modifier = Modifier.size(40.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(album.album, style = MaterialTheme.typography.titleSmall)
+            val totalMin = album.totalDurationMs / 60_000L
+            val h = totalMin / 60
+            val m = totalMin % 60
+            val length = if (h > 0) "${h}h ${m}m" else "${m}m"
+            Text(
+                "${album.albumArtist} · ${album.chapterCount} tracks · $length",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        TextButton(onClick = {
+            Log.i("LibraryScreen", "Play album requested: ${album.albumArtist}::${album.album}")
+        }) { Text("Play") }
     }
 }
 

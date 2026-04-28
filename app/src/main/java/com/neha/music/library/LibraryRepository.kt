@@ -168,7 +168,14 @@ class LibraryRepository @Inject constructor(
             .flowOn(Dispatchers.Default)
 
     private fun toAlbumGroup(r: AlbumRow): AlbumGroup =
-        AlbumGroup(r.albumArtist, r.album, r.chapterCount, r.totalDurationMs, r.coverChapterUri)
+        AlbumGroup(
+            albumArtist = r.albumArtist,
+            album = r.album,
+            chapterCount = r.chapterCount,
+            totalDurationMs = r.totalDurationMs,
+            coverChapterUri = r.coverChapterUri,
+            coverPath = existingCoverPath(r.coverChapterUri),
+        )
 
     suspend fun listAlbumChapters(albumArtist: String, album: String): List<ChapterEntity> =
         chapterDao.listAlbumChapters(albumArtist, album)

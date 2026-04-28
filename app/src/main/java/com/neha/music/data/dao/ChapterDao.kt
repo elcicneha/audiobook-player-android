@@ -27,15 +27,16 @@ interface ChapterDao {
     @Query(
         """
         SELECT
-          COALESCE(NULLIF(albumArtist, ''), artist) AS albumArtist,
-          album AS album,
-          COUNT(*) AS chapterCount,
-          SUM(durationMs) AS totalDurationMs,
-          MIN(uri) AS coverChapterUri
-        FROM chapters
-        WHERE album IS NOT NULL AND album != ''
-          AND COALESCE(NULLIF(albumArtist, ''), artist) IS NOT NULL
-        GROUP BY COALESCE(NULLIF(albumArtist, ''), artist), album
+          COALESCE(NULLIF(c.albumArtist, ''), NULLIF(c.artist, ''), 'Unknown') AS albumArtist,
+          COALESCE(NULLIF(c.album, ''), f.displayName)                         AS album,
+          COUNT(*)                                                             AS chapterCount,
+          SUM(c.durationMs)                                                    AS totalDurationMs,
+          MIN(c.uri)                                                           AS coverChapterUri
+        FROM chapters c
+        LEFT JOIN folders f ON f.folderUri = c.parentFolderUri
+        WHERE COALESCE(NULLIF(c.album, ''), f.displayName) IS NOT NULL
+        GROUP BY COALESCE(NULLIF(c.albumArtist, ''), NULLIF(c.artist, ''), 'Unknown'),
+                 COALESCE(NULLIF(c.album, ''), f.displayName)
         ORDER BY albumArtist COLLATE NOCASE, album COLLATE NOCASE
         """
     )
