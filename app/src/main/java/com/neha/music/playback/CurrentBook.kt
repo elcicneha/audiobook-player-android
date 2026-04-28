@@ -1,33 +1,33 @@
 package com.neha.music.playback
 
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Process-singleton holder for the bookId of whatever the player currently has loaded.
+ * Process-singleton holder for the source context (folder-view or album-view) of whatever the
+ * player currently has loaded. ProgressWriter consults this to stamp `lastSourceType` +
+ * `lastSourceKey` on each progress row, so Phase 4's Continue Listening can group by source.
  *
- * Why this exists: ExoPlayer's MediaItems carry their own ids (the file URI), but our
- * progress write is keyed by the audiobook's database row, not by file. The Phase 4/5
- * code that loads a book into the player will call `CurrentBook.set(bookId)`. The smoke
- * harness in 02-04 will do the same for ad-hoc test files (using a sentinel id).
- *
- * Implemented as an `object` rather than a Hilt @Singleton because it must be readable
- * from the PlaybackService AND any caller; making it injection-free keeps wiring trivial.
- * Uses `AtomicLong` so reads in the Player.Listener and writes from the controller side
- * never race.
+ * Phase 3.1 reshape: dropped `bookId` (which keyed the old Progress PK). Per LIB-15, progress
+ * is now keyed by the chapter file URI directly — sampled off the Player on each write.
  */
 object CurrentBook {
-    private const val NONE: Long = -1L
-    private val ref = AtomicLong(NONE)
+    data class SourceContext(
+        val sourceType: String,
+        val sourceKey: String,
+        val libraryItemId: Long,
+    )
 
-    /** Returns null if no book is loaded. */
-    fun get(): Long? = ref.get().takeIf { it != NONE }
+    private val ref = AtomicReference<SourceContext?>(null)
 
-    fun set(bookId: Long) {
-        require(bookId >= 0) { "bookId must be non-negative, was $bookId" }
-        ref.set(bookId)
+    fun get(): SourceContext? = ref.get()
+
+    fun set(context: SourceContext) {
+        require(context.libraryItemId >= 0) { "libraryItemId must be non-negative" }
+        require(context.sourceType.isNotBlank() && context.sourceKey.isNotBlank())
+        ref.set(context)
     }
 
     fun clear() {
-        ref.set(NONE)
+        ref.set(null)
     }
 }
