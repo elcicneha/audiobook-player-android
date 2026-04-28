@@ -56,6 +56,7 @@ class TreeScanner @Inject constructor(
 
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(rootTreeUri, frame.docId)
             val subfolders = ArrayList<Frame>()
+            var bestSidecar: Pair<Int, Uri>? = null
             context.contentResolver.query(childrenUri, PROJECTION, null, null, null)?.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
@@ -83,8 +84,20 @@ class TreeScanner @Inject constructor(
                                 totalSoFar = foundChapters,
                             )
                         )
+                    } else {
+                        val priority = sidecarPriority(name, mime)
+                        if (priority > 0) {
+                            val current = bestSidecar
+                            if (current == null || priority < current.first) {
+                                val sidecarUri = DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, childDocId)
+                                bestSidecar = priority to sidecarUri
+                            }
+                        }
                     }
                 }
+            }
+            bestSidecar?.let { (_, uri) ->
+                emit(ScanProgress.FolderCoverFound(folderUri = folderUri, sidecarUri = uri))
             }
             for (i in subfolders.indices.reversed()) stack.addLast(subfolders[i])
         }
@@ -96,6 +109,27 @@ class TreeScanner @Inject constructor(
         if (mime.startsWith("audio/")) return true
         val l = name.lowercase()
         return l.endsWith(".mp3") || l.endsWith(".m4a") || l.endsWith(".m4b")
+    }
+
+    /**
+     * Returns 1..N (lower = better) when [name] looks like a folder cover sidecar; 0 otherwise.
+     * Convention: cover.jpg / folder.jpg / albumart.jpg / poster.jpg / front.jpg (also .jpeg .png .webp).
+     */
+    private fun sidecarPriority(name: String, mime: String): Int {
+        val l = name.lowercase()
+        val isImage = mime.startsWith("image/") ||
+            l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".png") || l.endsWith(".webp")
+        if (!isImage) return 0
+        val base = l.substringBeforeLast('.')
+        return when (base) {
+            "cover" -> 1
+            "folder" -> 2
+            "albumart" -> 3
+            "album" -> 4
+            "poster" -> 5
+            "front" -> 6
+            else -> 0
+        }
     }
 
     private companion object {

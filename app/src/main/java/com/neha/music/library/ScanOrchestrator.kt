@@ -1,14 +1,17 @@
 package com.neha.music.library
 
+import android.content.Context
 import android.net.Uri
 import com.neha.music.di.IoDispatcher
 import com.neha.music.library.metadata.AudioMetadata
 import com.neha.music.library.metadata.CoverCache
 import com.neha.music.library.metadata.MetadataExtractor
+import com.neha.music.library.metadata.coverKeyForFolder
 import com.neha.music.library.scan.ScanProgress
 import com.neha.music.library.scan.ScannedChapter
 import com.neha.music.library.scan.TreeScanner
 import com.neha.music.prefs.UserPrefsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,6 +30,7 @@ import kotlinx.coroutines.withContext
 
 @Singleton
 class ScanOrchestrator @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val treeScanner: TreeScanner,
     private val metadataExtractor: MetadataExtractor,
     private val repository: LibraryRepository,
@@ -84,6 +88,14 @@ class ScanOrchestrator @Inject constructor(
                     is ScanProgress.Started -> { /* no-op */ }
                     is ScanProgress.FolderFound -> {
                         repository.upsertScannedFolder(progress.folder, hasDirectAudio = false)
+                    }
+                    is ScanProgress.FolderCoverFound -> {
+                        runCatching {
+                            val bytes = context.contentResolver.openInputStream(progress.sidecarUri)
+                                ?.use { it.readBytes() }
+                                ?: error("null input stream for sidecar ${progress.sidecarUri}")
+                            coverCache.writeCover(coverKeyForFolder(progress.folderUri.toString()), bytes)
+                        }
                     }
                     is ScanProgress.ChapterFound -> {
                         val meta = withContext(io) { metadataExtractor.extract(progress.chapter.uri) }

@@ -12,6 +12,7 @@ import com.neha.music.data.entity.LibraryItemEntity
 import com.neha.music.library.metadata.AudioMetadata
 import com.neha.music.library.metadata.CoverCache
 import com.neha.music.library.metadata.coverKeyForChapter
+import com.neha.music.library.metadata.coverKeyForFolder
 import com.neha.music.library.scan.NaturalOrderComparator
 import java.io.File
 import com.neha.music.library.scan.ScannedChapter
@@ -140,8 +141,13 @@ class LibraryRepository @Inject constructor(
             .flowOn(Dispatchers.Default)
     }
 
-    /** First direct chapter under [folderUri] whose embedded-art file exists on disk. */
+    /**
+     * Folder cover precedence:
+     * 1. Sidecar image (cover.jpg / folder.png / etc) if the scanner copied one to CoverCache.
+     * 2. First direct chapter's embedded art that exists on disk.
+     */
     private suspend fun pickFolderCoverPath(folderUri: String): String? {
+        existingFolderSidecarPath(folderUri)?.let { return it }
         val chapters = chapterDao.listDirectChapters(folderUri)
             .sortedWith(
                 compareBy<ChapterEntity> { it.discNumber ?: Int.MAX_VALUE }
@@ -155,6 +161,11 @@ class LibraryRepository @Inject constructor(
         return null
     }
 
+    private fun existingFolderSidecarPath(folderUri: String): String? {
+        val p = coverCache.pathFor(coverKeyForFolder(folderUri))
+        return if (File(p).exists()) p else null
+    }
+
     private fun existingCoverPath(chapterUri: String): String? {
         val p = coverCache.pathFor(coverKeyForChapter(chapterUri))
         return if (File(p).exists()) p else null
@@ -162,20 +173,25 @@ class LibraryRepository @Inject constructor(
 
     fun observeAlbums(): Flow<List<AlbumGroup>> =
         chapterDao.observeAlbums()
-            .map { rows -> rows.map(::toAlbumGroup) }
+            .map { rows -> rows.map { toAlbumGroup(it) } }
             .distinctUntilChanged()
             .conflate()
             .flowOn(Dispatchers.Default)
 
-    private fun toAlbumGroup(r: AlbumRow): AlbumGroup =
-        AlbumGroup(
+    private suspend fun toAlbumGroup(r: AlbumRow): AlbumGroup {
+        // Cover precedence: parent folder sidecar → chapter embedded art.
+        val parent = chapterDao.getByUri(r.coverChapterUri)?.parentFolderUri
+        val cover = parent?.let { existingFolderSidecarPath(it) }
+            ?: existingCoverPath(r.coverChapterUri)
+        return AlbumGroup(
             albumArtist = r.albumArtist,
             album = r.album,
             chapterCount = r.chapterCount,
             totalDurationMs = r.totalDurationMs,
             coverChapterUri = r.coverChapterUri,
-            coverPath = existingCoverPath(r.coverChapterUri),
+            coverPath = cover,
         )
+    }
 
     suspend fun listAlbumChapters(albumArtist: String, album: String): List<ChapterEntity> =
         chapterDao.listAlbumChapters(albumArtist, album)

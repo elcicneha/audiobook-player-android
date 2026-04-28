@@ -22,5 +22,7 @@ sealed interface ScanProgress {
     data object Started : ScanProgress
     data class FolderFound(val folder: ScannedFolder) : ScanProgress
     data class ChapterFound(val chapter: ScannedChapter, val totalSoFar: Int) : ScanProgress
+    /** Emitted when a folder contains a sidecar image file (cover.jpg / folder.png / etc). */
+    data class FolderCoverFound(val folderUri: Uri, val sidecarUri: Uri) : ScanProgress
     data class Completed(val chaptersFound: Int, val foldersFound: Int) : ScanProgress
 }

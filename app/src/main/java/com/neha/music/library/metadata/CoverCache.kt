@@ -10,6 +10,10 @@ import javax.inject.Singleton
 fun coverKeyForChapter(chapterUri: String): String =
     "ch_" + Integer.toHexString(chapterUri.hashCode())
 
+/** Stable cache key for a folder's sidecar cover image (cover.jpg / folder.png / etc). */
+fun coverKeyForFolder(folderUri: String): String =
+    "fld_" + Integer.toHexString(folderUri.hashCode())
+
 /**
  * Filesystem-backed store for embedded cover art bytes extracted by
  * [MetadataExtractor]. Covers live under `cacheDir/covers/<bookKey>.jpg` so
