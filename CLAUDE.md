@@ -66,3 +66,189 @@ To inspect: `adb shell dumpsys package com.neha.music | grep "User [0-9]"`.
 - No tests, no lint config, no CI yet — add as the project grows.
 - No Android Studio in use; develop via Claude Code + CLI. There is no IDE-driven layout preview — to see UI changes, build and install on the physical device.
 - The Gradle wrapper was generated outside this directory (Gradle 9 refuses to run `gradle wrapper` against a project with AGP plugins it can't resolve). To regenerate: `cd /tmp && mkdir gw && cd gw && touch settings.gradle && gradle wrapper --gradle-version <ver> --distribution-type bin && cp -r gradle gradlew gradlew.bat /path/to/project/`.
+
+<!-- GSD:project-start source:PROJECT.md -->
+## Project
+
+**Music — Local Audiobook Player**
+
+An Android audiobook player for local files you've downloaded yourself (not Audible). It handles the messy reality of audiobook files — sometimes a single big m4b, sometimes a folder of mp3 chapters — and presents them with the polish of a commercial player: per-book progress, configurable skip controls, variable speed, lock-screen controls that don't disappear the moment you pause. Built for personal use first, with the door left open to ship on Play Store later.
+
+**Core Value:** **Open the app, tap a book, hear it pick up exactly where you left off — every time, with no friction.** Resume reliability is the one thing that cannot fail. Everything else (UI polish, format support, library views) is supporting cast.
+
+### Constraints
+
+- **Tech stack**: Kotlin + Jetpack Compose, single `:app` module — Already scaffolded; no plan to introduce additional modules unless complexity demands it
+- **Tech stack**: AGP 9.2 / Kotlin 2.3.21 / Gradle 9.4.1 / JDK 21 — Pinned; documented coupling in CLAUDE.md must be respected when adding deps
+- **Compatibility**: minSdk 24, targetSdk 36 — User's device is modern but minSdk 24 keeps the door open for older devices if anyone else uses the app
+- **Audio engine**: Use AndroidX Media3 (ExoPlayer + MediaSession) — Standard for modern Android audio, handles all required formats, integrates with system media controls
+- **Storage**: Storage Access Framework (SAF) for file access — Required by Android 11+ scoped storage; avoids `READ_EXTERNAL_STORAGE` permission churn
+- **Distribution**: APK sideload for MVP; design for Play Store eligibility later — Avoid behaviors that would block Play Store submission
+- **Privacy**: No network access in MVP — App is fully offline; no analytics, no cover art lookup, no cloud features
+- **Workflow**: Develop via Claude Code + CLI; build/install on physical device for visual testing — No Android Studio in the loop, no IDE preview
+- **Install workflow**: `adb install --user 0` on the test device — Samsung DUAL_APP otherwise clones the install
+<!-- GSD:project-end -->
+
+<!-- GSD:stack-start source:research/STACK.md -->
+## Technology Stack
+
+## Recommended Stack
+### Core Technologies
+| Technology | Version | Purpose | Why Recommended |
+|------------|---------|---------|-----------------|
+| AndroidX Media3 ExoPlayer | 1.10.0 | Audio engine — decode/play mp3, m4a, m4b | Only officially-supported successor to the legacy ExoPlayer. Handles variable speed, gapless playback, audio focus, and all required formats. 1.10.0 is the current stable (March 26, 2026). |
+| AndroidX Media3 MediaSession | 1.10.0 | MediaSession / system media controls | Replaces MediaSessionCompat. Bundled with Media3, integrates with ExoPlayer directly. MediaSessionService provides the foreground service + lock-screen notification automatically. |
+| AndroidX Room | 2.8.4 | Library DB — books, chapters, progress | Stable, Kotlin-first, suspend/Flow DAO support. KSP-only in 2.x (no KAPT). Room 3.0 is alpha — wait for stable. 2.8.4 released November 2025. |
+| KSP (Kotlin Symbol Processing) | 2.3.6 | Annotation processor for Room + Hilt | Replaces KAPT. Required for Room 2.x and Hilt with Kotlin 2.x. Version 2.3.6 is verified compatible with Kotlin 2.3.21. KSP1 is NOT compatible with Kotlin 2.3+ — KSP2 (default since KSP 2.0.0) is required. |
+| Hilt | 2.59.1 | Dependency injection | Google-endorsed, compile-time safe. 2.59+ is the first version whose Gradle plugin supports AGP 9.0 (dropped AGP 8 support). Required version for this toolchain. |
+| androidx.hilt:hilt-navigation-compose | 1.2.0 | hiltViewModel() in Compose nav destinations | Standard bridge between Hilt and Compose Navigation. Stable. |
+| Coil | 3.4.0 | Cover art image loading in Compose | Best-in-class Kotlin/Compose image loader. Uses coroutines natively. Custom Fetcher API is how you load embedded album art (see below). 3.4.0 released February 2026. |
+| AndroidX Navigation3 | 1.1.1 | In-app navigation | NEW Compose-first navigation (stable November 2025, 1.1.1 released April 2026). Replaces navigation-compose's retrofitted API with purpose-built back-stack control. Simple push/pop list model. |
+| Kotlin Coroutines + Flow | bundled with Kotlin 2.3.21 | Async file scanning, DB queries, state | The standard Android async primitive. Flow for reactive state, Dispatchers.IO for scanning. No external version needed beyond Kotlin stdlib. |
+### Supporting Libraries
+| Library | Version | Purpose | When to Use |
+|---------|---------|---------|-------------|
+| androidx.media3:media3-exoplayer | 1.10.0 | Core ExoPlayer playback engine | Always — the audio engine |
+| androidx.media3:media3-session | 1.10.0 | MediaSession + MediaSessionService + notification | Always — lock-screen controls, foreground service |
+| androidx.media3:media3-common | 1.10.0 | Shared Media3 types (MediaItem, PlaybackParameters, etc.) | Transitive dep, but declare explicitly |
+| androidx.media3:media3-ui | 1.10.0 | DefaultMediaNotificationProvider, icon resources | Only if you want the default Media3 notification styling; can omit and build your own |
+| androidx.room:room-runtime | 2.8.4 | Room runtime | Always |
+| androidx.room:room-ktx | 2.8.4 | Kotlin extensions (suspend DAO, Flow DAO) | Always — enables `suspend fun` and `Flow<>` in DAOs |
+| androidx.room:room-compiler (KSP) | 2.8.4 | Room code generation | Build-only; declared as `ksp(...)` |
+| androidx.datastore:datastore-preferences | 1.2.1 | User preferences (skip durations, default speed) | For small, flat key-value settings. NOT for per-book progress — use Room for that. |
+| com.google.dagger:hilt-android | 2.59.1 | Hilt runtime | Always |
+| com.google.dagger:hilt-android-compiler (KSP) | 2.59.1 | Hilt code generation | Build-only; declared as `ksp(...)` |
+| io.coil-kt.coil3:coil-compose | 3.4.0 | AsyncImage composable | Always — cover art in list/grid/player |
+| io.coil-kt.coil3:coil-core | 3.4.0 | Custom Fetcher for embedded album art | Needed when building a MediaMetadataRetrieverFetcher |
+| androidx.navigation3:navigation3-runtime | 1.1.1 | Navigation3 back stack | Always |
+| androidx.navigation3:navigation3-ui | 1.1.1 | Navigation3 NavDisplay composable | Always |
+| androidx.documentfile:documentfile | 1.1.0 | DocumentFile wrapper for SAF URIs | Use for simple single-URI access. For bulk tree enumeration, drop to DocumentsContract directly for 25-50x faster IPC. |
+| com.google.guava:guava | (transitive via Media3) | ListenableFuture support in MediaSession callbacks | Don't add directly; transitive. Wrap with `kotlinx-coroutines-guava` if you need to await a ListenableFuture from Kotlin. |
+| org.jetbrains.kotlinx:kotlinx-coroutines-guava | 1.10.x | `ListenableFuture.await()` bridge | Needed to bridge Media3's Java ListenableFuture callbacks into Kotlin coroutines |
+### Development Tools
+| Tool | Purpose | Notes |
+|------|---------|-------|
+| KSP 2.3.6 | Annotation processing for Room + Hilt | Applied via `id("com.google.devtools.ksp") version "2.3.6"` in build.gradle.kts. Must NOT use KAPT — incompatible with Kotlin 2.3+ |
+| Compose BOM 2026.04.01 | Pin all androidx.compose.* versions | Already pinned. Do not declare individual Compose versions — let BOM resolve them. |
+| AGP 9.2.0 / Gradle 9.4.1 / JDK 21 | Build toolchain | Pinned. Kotlin is applied via built-in AGP mechanism — do NOT apply `org.jetbrains.kotlin.android` plugin. Use only `org.jetbrains.kotlin.plugin.compose`. |
+## Installation
+## Alternatives Considered
+| Recommended | Alternative | Why Not |
+|-------------|-------------|---------|
+| Media3 ExoPlayer | Legacy MediaPlayer | MediaPlayer has no playlist, no playback speed control pre-API 23 (our minSdk is 24 so speed works, but API is primitive), no MediaSession integration. Cannot meet requirements without massive custom code. Do not use. |
+| Media3 ExoPlayer | legacy ExoPlayer (com.google.android.exoplayer2) | Deprecated in 2023. Package renamed to androidx.media3. Same library, old coordinates are abandoned. Do not use. |
+| Media3 MediaSession | MediaBrowserServiceCompat (media-compat) | Deprecated pattern. Media3 MediaSessionService subsumes it cleanly. Using compat layer would require bridging two APIs. Do not use. |
+| Room 2.8.4 | SQLDelight | SQLDelight is excellent but adds KMP ceremony unnecessary for a single-Android-module app. Room's suspend/Flow DAO is idiomatic Kotlin Android. SQLDelight is the better pick only if you plan cross-platform. |
+| Room 2.8.4 | DataStore (for library/progress) | DataStore is correct for flat key-value settings (skip duration, speed default). It is NOT a relational store — querying "books by recent play date" requires relational queries. Use Room for structured data, DataStore for preferences. |
+| Room 2.8.4 | Room 3.0-alpha | Room 3.0 is in alpha as of April 2026. New package, new APIs, breaking changes from 2.x. Wait for stable. |
+| Hilt | Koin | For a single-module app Koin's runtime lookup overhead is small, but Hilt provides compile-time safety (broken graph = build error, not crash). Hilt is also the Google Architecture Guide default, meaning all AndroidX ViewModel/Nav integration is tested against it. On this specific project, Hilt 2.59.1's required minimum for AGP 9 is a hard gate — use it. |
+| Hilt | Manual DI | Manual DI is viable at this scope but breaks down when the MediaSessionService (a different process entry point) needs dependencies. Hilt's service injection (@AndroidEntryPoint on the Service class) handles this cleanly. |
+| Navigation3 1.1.1 | navigation-compose 2.9.8 | nav-compose 2.9.8 is still stable and battle-tested. Nav3 1.1.1 is stable since November 2025 and is purpose-built for Compose. For a new greenfield project starting in 2026, Nav3 is the forward path. The simple push/pop list model is a better fit for an audiobook app's shallow navigation (Library → Book detail → Player is just three keys on a stack). |
+| Coil 3.4.0 | Glide | Glide is Java-first, larger, and its Compose integration is a third-party addon. Coil is Kotlin-native, coroutine-backed, and has first-class Compose support. For embedded art, Coil's custom Fetcher API is exactly the hook needed. |
+| Coil 3.4.0 | Picasso | Abandoned for modern Android. No Compose integration. Do not use. |
+| Media3 MetadataRetriever | android.media.MediaMetadataRetriever | Both can extract embedded album art (`getEmbeddedPicture()`). Prefer android.media.MediaMetadataRetriever for album art at scan time because it is simpler (synchronous byte array, wrap in Dispatchers.IO). Media3's MetadataRetriever is better for extracting track counts and Timeline; use it for the m4b chapter spike (see below). |
+| KSP | KAPT | KAPT is not compatible with Kotlin 2.x. KSP is the only processor option with this toolchain. |
+## What NOT to Use
+| Avoid | Why | Use Instead |
+|-------|-----|-------------|
+| `org.jetbrains.kotlin.android` Gradle plugin | AGP 9 rejects it — built-in Kotlin is now part of AGP itself. Applying the old plugin causes a build error. | Remove it; AGP 9.2 handles Kotlin compilation automatically. |
+| `kotlinOptions { jvmTarget = "21" }` block | Does not exist in AGP 9. JVM target follows `compileOptions { sourceCompatibility / targetCompatibility }`. | Set `compileOptions { sourceCompatibility = JavaVersion.VERSION_21 }` — that propagates to Kotlin. |
+| `composeOptions { kotlinCompilerExtensionVersion = "..." }` | Compose Compiler is now a Kotlin plugin (`org.jetbrains.kotlin.plugin.compose`), not an AGP option. This block is no longer valid. | Apply `id("org.jetbrains.kotlin.plugin.compose")` plugin; the BOM controls Compose versions. |
+| KAPT annotation processing | Incompatible with Kotlin 2.x. Will not compile. | KSP only: `ksp("androidx.room:room-compiler:...")` and `ksp("com.google.dagger:hilt-android-compiler:...")`. |
+| `com.google.android.exoplayer2.*` imports | Legacy ExoPlayer package, abandoned since Media3 stable (2023). | `androidx.media3.*` |
+| `android.support.v4.media.session.MediaSessionCompat` / `MediaBrowserServiceCompat` | Deprecated compat layer. Media3's MediaSession supersedes it fully. | `androidx.media3.session.MediaSession` + `MediaSessionService` |
+| `android.media.MediaPlayer` | Primitive API, no built-in playlist, no MediaSession, unreliable speed on older devices, no audio focus management. | `androidx.media3.exoplayer.ExoPlayer` |
+| `PlayerNotificationManager` (old ExoPlayer) | Deprecated. Media3's `MediaSessionService` publishes the notification automatically when the session is active. | `MediaSessionService` — notification is managed automatically. |
+| FFmpeg for metadata/format support | Adds ~10 MB to APK, requires native build pipeline, complex licensing (LGPL/GPL). mp3 and m4a/m4b are natively supported by Android and ExoPlayer without it. | `MediaMetadataRetriever` for album art + tag reads; Media3 `MetadataRetriever` for track timeline. |
+| `DocumentFile.listFiles()` in a recursive tree walk | Extremely slow for large trees. Each call is two IPC hops. On a 300-file library it can take several seconds. | `DocumentsContract.query()` directly on the tree URI with `COLUMN_DOCUMENT_ID`, `COLUMN_MIME_TYPE`, `COLUMN_DISPLAY_NAME`. One query returns all children at once. |
+| Room 3.0-alpha (`androidx.room3:*`) | Alpha quality, new package, breaking API changes. Not production-ready as of April 2026. | Room 2.8.4 |
+## Domain-Specific Implementation Notes
+### Audio Engine: Media3 1.10.0
+### Persistence: Room 2.8.4
+- `Book` table: id, title, author, folderUri (SAF tree URI string), coverOverrideUri, playbackSpeed, lastChapterIndex, lastPositionMs, addedAt, lastPlayedAt
+- `Chapter` table: id, bookId (FK), displayName, uri (SAF doc URI string), trackNumber, durationMs, orderIndex
+- Progress is stored in the `Book` row (lastChapterIndex + lastPositionMs) — no separate progress table needed for MVP.
+### Persistence: DataStore 1.2.1 (for preferences only)
+- Default skip-back duration (10/30/60 s)
+- Default skip-forward duration (10/30/60 s)
+- Last-opened bookId (for resume-on-launch)
+- Library grid vs list view preference
+### Storage Access Framework
+### Metadata: Album Art + Tags
+### Dependency Injection: Hilt 2.59.1
+- `@HiltAndroidApp` on `Application` subclass
+- `@AndroidEntryPoint` on `MainActivity` and `PlaybackService`
+- `@HiltViewModel` on all ViewModels
+- `hiltViewModel()` at Compose call sites (requires `hilt-navigation-compose:1.2.0`)
+- `SingletonComponent` for MediaSession/ExoPlayer lifecycle (they outlive any single Activity)
+### Navigation: Navigation3 1.1.1
+## Version Compatibility Matrix
+| Package | Version | Compatible With | Notes |
+|---------|---------|-----------------|-------|
+| AGP | 9.2.0 | Gradle 9.4.1, JDK 21, Kotlin 2.3.21 | AGP 9 requires Gradle ≥ 9.4.1 and JDK 21. AGP 9.2 ships built-in Kotlin; do NOT apply kotlin-android plugin. |
+| Kotlin | 2.3.21 | AGP 9.2, KSP 2.3.6 | KSP1 not compatible; KSP2 (default since KSP 2.0) required. |
+| KSP | 2.3.6 | Kotlin 2.3.21 | Version numbering is now independent of Kotlin version. `2.3.6` is current stable for Kotlin 2.3.21. |
+| Hilt | 2.59.1 | AGP 9.0+, KSP 2.3.6, Kotlin 2.3.21 | Hilt 2.59+ is required for AGP 9 support. Earlier Hilt versions will fail. |
+| Room | 2.8.4 | KSP 2.3.6, Kotlin 2.3.21 | KSP-only since 2.6.x. `ksp(room-compiler)` required. |
+| Media3 | 1.10.0 | minSdk 24, targetSdk 36, Kotlin 2.3.21 | No known compatibility issues. Guava is a transitive dependency; use kotlinx-coroutines-guava to bridge ListenableFuture. |
+| Coil | 3.4.0 | Kotlin 2.3.21, Compose BOM 2026.04.01 | Coil 3.x uses `io.coil-kt.coil3` group (not `io.coil-kt`). Different artifact coordinates from Coil 2.x. |
+| Navigation3 | 1.1.1 | Compose BOM 2026.04.01 | ViewModel integration with Nav3 + Hilt uses `rememberScoped` pattern, NOT `hiltViewModel()` directly — verify exact API before coding navigation. |
+| DataStore | 1.2.1 | Kotlin 2.3.21 | Stable. No compatibility concerns. |
+| compileSdk / targetSdk | 36 | FOREGROUND_SERVICE_MEDIA_PLAYBACK permission required | Targeting API 36 requires declaring `FOREGROUND_SERVICE_MEDIA_PLAYBACK` in manifest. |
+## Sources
+- Official AndroidX Media3 releases page — version 1.10.0 stable (March 26, 2026): https://developer.android.com/jetpack/androidx/releases/media3
+- Context7 `/androidx/media` — MediaSession background service pattern, PlaybackParameters API, MetadataRetriever API (HIGH confidence)
+- Android Developers: background-playback — notification persistence, 10-minute foreground timeout, FOREGROUND_SERVICE_MEDIA_PLAYBACK permission: https://developer.android.com/media/media3/session/background-playback
+- Official AndroidX Room releases page — version 2.8.4 stable (November 2025): https://developer.android.com/jetpack/androidx/releases/room
+- Room 3.0 announcement blog (alpha, not production-ready): https://android-developers.googleblog.com/2026/03/room-30-modernizing-room.html
+- Official AndroidX DataStore releases page — version 1.2.1 stable (March 2026): https://developer.android.com/jetpack/androidx/releases/datastore
+- Coil changelog — version 3.4.0 stable (February 24, 2026): https://coil-kt.github.io/coil/changelog/
+- Official AndroidX Navigation3 releases page — version 1.1.1 stable (April 22, 2026): https://developer.android.com/jetpack/androidx/releases/navigation3
+- Official AndroidX Navigation releases page — navigation-compose 2.9.8 stable: https://developer.android.com/jetpack/androidx/releases/navigation
+- KSP releases — 2.3.6 for Kotlin 2.3.21, KSP1 incompatible with Kotlin 2.3+: https://github.com/google/ksp/releases
+- Hilt 2.59.1 — first version with AGP 9 support: https://javadoc.io/doc/com.google.dagger/hilt-android/latest/index.html; confirmed via AGP 9 migration guide
+- CommonsWare SAF series — DocumentsContract vs DocumentFile performance (25-50x IPC overhead): https://commonsware.com/blog/2019/11/23/scoped-storage-stories-documentscontract.html
+- Android Developers: retrieving-metadata — MetadataRetriever API for track groups + timeline: https://developer.android.com/media/media3/exoplayer/retrieving-metadata
+- Context7 `/websites/dagger_dev_hilt` — Hilt @AndroidEntryPoint, SingletonComponent patterns (HIGH confidence)
+- Context7 `/coil-kt/coil` — Custom Fetcher API in Coil 3 (HIGH confidence)
+<!-- GSD:stack-end -->
+
+<!-- GSD:conventions-start source:CONVENTIONS.md -->
+## Conventions
+
+Conventions not yet established. Will populate as patterns emerge during development.
+<!-- GSD:conventions-end -->
+
+<!-- GSD:architecture-start source:ARCHITECTURE.md -->
+## Architecture
+
+Architecture not yet mapped. Follow existing patterns found in the codebase.
+<!-- GSD:architecture-end -->
+
+<!-- GSD:skills-start source:skills/ -->
+## Project Skills
+
+| Skill | Description | Path |
+|-------|-------------|------|
+| frontend-design | Create distinctive, production-grade frontend interfaces with high design quality. Use this skill when the user asks to build web components, pages, or applications. Generates creative, polished code that avoids generic AI aesthetics. | `.claude/skills/frontend-design/SKILL.md` |
+<!-- GSD:skills-end -->
+
+<!-- GSD:workflow-start source:GSD defaults -->
+## GSD Workflow Enforcement
+
+Before using Edit, Write, or other file-changing tools, start work through a GSD command so planning artifacts and execution context stay in sync.
+
+Use these entry points:
+- `/gsd-quick` for small fixes, doc updates, and ad-hoc tasks
+- `/gsd-debug` for investigation and bug fixing
+- `/gsd-execute-phase` for planned phase work
+
+Do not make direct repo edits outside a GSD workflow unless the user explicitly asks to bypass it.
+<!-- GSD:workflow-end -->
+
+<!-- GSD:profile-start -->
+## Developer Profile
+
+> Profile not yet configured. Run `/gsd-profile-user` to generate your developer profile.
+> This section is managed by `generate-claude-profile` -- do not edit manually.
+<!-- GSD:profile-end -->

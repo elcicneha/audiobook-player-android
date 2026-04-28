@@ -1,9 +1,13 @@
 package com.neha.music.debug
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -36,12 +40,13 @@ import kotlinx.coroutines.withContext
  * DEBUG-ONLY harness for Phase 2 manual UAT.
  *
  * Hardcodes three test URIs that the developer must push to the device first:
- *   adb push samples/sample.mp3  /sdcard/audiobook-test/
- *   adb push samples/sample.m4a  /sdcard/audiobook-test/
- *   adb push samples/sample.m4b  /sdcard/audiobook-test/
+ *   adb push samples/sample.mp3  /sdcard/Music/
+ *   adb push samples/sample.m4a  /sdcard/Music/
+ *   adb push samples/sample.m4b  /sdcard/Music/
  *
- * Note: file:// URIs work because this is a debug build and the test files live in a
- * world-readable location (/sdcard). Production code uses SAF content:// URIs (Phase 3).
+ * Note: file:// URIs into /sdcard/Music/ require the READ_MEDIA_AUDIO runtime permission
+ * (API 33+); the debug manifest declares it and onCreate requests it on first launch.
+ * Production code uses SAF content:// URIs (Phase 3) and does not need this permission.
  *
  * FK note: ProgressEntity has a FK on BookEntity.id with onDelete=CASCADE. Persisting a
  * progress row keyed by bookId=1 requires a Book row with id=1 to already exist, otherwise
@@ -58,8 +63,16 @@ class PlaybackSmokeActivity : ComponentActivity() {
     @Inject lateinit var playbackController: PlaybackController
     @Inject lateinit var bookDao: BookDao
 
+    private val requestAudioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* no-op; user retries playback */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestAudioPermission.launch(Manifest.permission.READ_MEDIA_AUDIO)
+        }
         // Insert sentinel Book row first (FK target for ProgressEntity.bookId), then
         // mark it current so ProgressWriter can persist progress without a FK violation.
         lifecycleScope.launch {
@@ -69,7 +82,7 @@ class PlaybackSmokeActivity : ComponentActivity() {
                         id = SENTINEL_BOOK_ID,
                         title = "Smoke Test",
                         author = null,
-                        folderUri = "file:///sdcard/audiobook-test/",
+                        folderUri = "file:///sdcard/Music/",
                         coverUri = null,
                         coverOverrideUri = null,
                         playbackSpeed = 1.0f,
@@ -128,9 +141,9 @@ class PlaybackSmokeActivity : ComponentActivity() {
 
     companion object {
         const val SENTINEL_BOOK_ID = 1L
-        const val URI_MP3 = "file:///sdcard/audiobook-test/sample.mp3"
-        const val URI_M4A = "file:///sdcard/audiobook-test/sample.m4a"
-        const val URI_M4B = "file:///sdcard/audiobook-test/sample.m4b"
+        const val URI_MP3 = "file:///sdcard/Music/sample.mp3"
+        const val URI_M4A = "file:///sdcard/Music/sample.m4a"
+        const val URI_M4B = "file:///sdcard/Music/sample.m4b"
     }
 }
 
