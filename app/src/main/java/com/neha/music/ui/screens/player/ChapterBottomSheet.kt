@@ -33,7 +33,8 @@ import com.neha.music.ui.screens.detail.ChapterRow
 fun ChapterBottomSheet(
     chapters: List<ChapterEntity>,
     activeChapterUri: String?,
-    playedChapterUris: Set<String>,
+    chapterProgressMs: Map<String, Long>,
+    finishedChapterUris: Set<String>,
     onChapterTap: (chapterUri: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -86,7 +87,8 @@ fun ChapterBottomSheet(
                     ChapterRow(
                         title = c.displayName,
                         durationMs = c.durationMs,
-                        isPlayed = c.uri in playedChapterUris,
+                        progressMs = chapterProgressMs[c.uri] ?: 0L,
+                        isFinished = c.uri in finishedChapterUris,
                         isCurrentlyPlaying = c.uri == activeChapterUri,
                         onClick = {
                             onChapterTap(c.uri)

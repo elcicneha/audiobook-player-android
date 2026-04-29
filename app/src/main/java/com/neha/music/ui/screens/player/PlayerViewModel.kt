@@ -22,26 +22,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Single state hub for PlayerScreen (Phase 5). Mirrors LibraryItemDetailViewModel's Hilt
- * + Nav3 + StateFlow shape. Owns:
- *  - PlaybackState pass-through (`playbackState`)
- *  - Real-time scrubber position via 250ms poll loop (`positionMs`) — BLOCKER 1 fix
- *  - Sheet open/close flags (`speedPickerOpen`, `chapterSheetOpen`)
- *  - One-shot resume Snackbar event (`resumeSnackbarEvent`) gated by `resumeToastFired`
- *  - Book-metadata flows from LibraryItemEntity (`bookTitle`, `bookAuthor`, `coverPath`,
- *    `coverOverrideUri`) — BLOCKER 3 fix; PlayerScreen consumes these instead of
- *    parsing CurrentBook.sourceKey paths.
- *  - Chapter list + played-set for the chapter sheet (`currentChapters`, `playedChapterUris`)
- *
- * Also restores per-book speed BEFORE the first audible frame on re-entry (PLY-06) and
- * persists the final speed on speed-picker dismiss.
+ * Single state hub for PlayerScreen. Owns the playback pass-through, the smooth
+ * scrubber position (poll while playing, mirror state while paused, freeze while the
+ * user is dragging), book metadata flows, per-chapter progress, and sheet state.
  */
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
@@ -49,24 +38,28 @@ class PlayerViewModel @Inject constructor(
     private val libraryItemDao: LibraryItemDao,
     private val progressDao: ProgressDao,
     private val libraryRepository: LibraryRepository,
-    private val userPrefsRepository: UserPrefsRepository,
+    @Suppress("unused") private val userPrefsRepository: UserPrefsRepository,
 ) : ViewModel() {
 
-    /** Live PlaybackState. WhileSubscribed(5_000) mirrors LibraryItemDetailViewModel. */
     val playbackState: StateFlow<PlaybackState> = playbackController.state
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaybackState.EMPTY)
 
     /**
-     * BLOCKER 1 fix — real-time scrubber position.
+     * The smooth, single source of truth for the slider thumb and elapsed/remaining
+     * labels. Updated by:
+     *  - The 250ms poll loop while [PlaybackState.isPlaying] is true.
+     *  - A one-shot bind to [PlaybackState.positionMs] every time playback state
+     *    changes (covers seeks while paused — onPositionDiscontinuity reaches the VM
+     *    via PlaybackState).
+     *  - User drag (onScrub) which is the authoritative source while [isUserSeeking].
      *
-     * `playbackState.positionMs` only updates on position discontinuity (seeks). To make
-     * the scrubber thumb and elapsed/remaining labels move during normal playback we
-     * poll `playbackController.currentPositionMs()` every 250ms while isPlaying == true.
-     * When paused the loop suspends and the value falls back to playbackState's value
-     * so the displayed position is exact at the moment of pause.
+     * While [isUserSeeking] is true, no upstream signal is allowed to overwrite the
+     * value, so the thumb does not jitter against the polled position.
      */
     private val _positionMs = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    @Volatile private var isUserSeeking: Boolean = false
 
     private val _speedPickerOpen = MutableStateFlow(false)
     val speedPickerOpen: StateFlow<Boolean> = _speedPickerOpen.asStateFlow()
@@ -74,29 +67,18 @@ class PlayerViewModel @Inject constructor(
     private val _chapterSheetOpen = MutableStateFlow(false)
     val chapterSheetOpen: StateFlow<Boolean> = _chapterSheetOpen.asStateFlow()
 
-    /** Resume-Snackbar one-shot event. Screen collects in a LaunchedEffect. */
-    private val _resumeSnackbarEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val resumeSnackbarEvent: SharedFlow<Unit> = _resumeSnackbarEvent.asSharedFlow()
-
-    /**
-     * Single-fire guard. Keyed on ViewModel lifecycle (not Compose state) — survives
-     * recomposition + config change, resets when Nav3 creates a new entry.
-     */
-    private var resumeToastFired: Boolean = false
-
-    /** Chapter list snapshot — refreshed when activeChapterUri context changes. */
     private val _currentChapters = MutableStateFlow<List<ChapterEntity>>(emptyList())
     val currentChapters: StateFlow<List<ChapterEntity>> = _currentChapters.asStateFlow()
 
-    /** URIs of chapters with progress > 0 (for the dim-played-rows visual). */
-    private val _playedChapterUris = MutableStateFlow<Set<String>>(emptySet())
-    val playedChapterUris: StateFlow<Set<String>> = _playedChapterUris.asStateFlow()
+    /** chapterUri → progressMs for every chapter in the current book. Drives the
+     *  per-row progress bar / check / time-left in the chapter bottom sheet. */
+    private val _chapterProgress = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val chapterProgress: StateFlow<Map<String, Long>> = _chapterProgress.asStateFlow()
 
-    /**
-     * BLOCKER 3 fix — book metadata flows. PlayerScreen reads these (NOT
-     * CurrentBook.sourceKey path mangling) so the Player surface shows the real title /
-     * author / cover from the LibraryItemEntity.
-     */
+    /** Subset of chapters considered finished (>= 95% of duration played). */
+    private val _finishedChapterUris = MutableStateFlow<Set<String>>(emptySet())
+    val finishedChapterUris: StateFlow<Set<String>> = _finishedChapterUris.asStateFlow()
+
     private val _bookTitle = MutableStateFlow("")
     val bookTitle: StateFlow<String> = _bookTitle.asStateFlow()
 
@@ -109,35 +91,42 @@ class PlayerViewModel @Inject constructor(
     private val _coverOverrideUri = MutableStateFlow<String?>(null)
     val coverOverrideUri: StateFlow<String?> = _coverOverrideUri.asStateFlow()
 
-    /**
-     * libraryItemId of the currently-loaded book. Read once on first connect via
-     * CurrentBook.get(), used as the key for per-book speed reads/writes (PLY-06)
-     * and for fetching the LibraryItemEntity that drives bookTitle/bookAuthor/cover*.
-     */
-    private var libraryItemId: Long? = null
+    /** Stable color seed for the no-cover fallback. Sourced from
+     *  [LibraryItemEntity.coverPaletteSeed] so the color is fixed per book and does
+     *  not flicker as title/cover flows resolve. */
+    private val _paletteSeed = MutableStateFlow(0)
+    val paletteSeed: StateFlow<Int> = _paletteSeed.asStateFlow()
 
-    /** Handle to the currently-running position-poll coroutine, so we can cancel/restart. */
+    /** One-shot toast event emitted on first connect when [CurrentBook] indicates this
+     *  play call resumed from saved progress. PlayerScreen collects + shows. */
+    private val _resumeToast = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val resumeToast: SharedFlow<Unit> = _resumeToast.asSharedFlow()
+
+    private var libraryItemId: Long? = null
     private var positionPollJob: Job? = null
+    private var lastFileIndex: Int = -1
 
     init {
-        // 1) Resolve current book context once, then derive everything else from PlaybackState.
+        // 1) Resolve current book metadata + chapter list once.
         viewModelScope.launch {
-            // Wait for first connected emission so currentMediaItemIndex / activeChapterUri are valid.
-            val first = playbackState.first { it.isConnected }
             val ctx = CurrentBook.get()
             libraryItemId = ctx?.libraryItemId
-
-            // BLOCKER 3 — populate book-metadata flows from LibraryItemEntity.
-            val itemId = libraryItemId
-            val item = if (itemId != null) libraryItemDao.getById(itemId) else null
+            // One-shot resume toast — fires only when the play call that loaded this
+            // book carried resumedFromProgress = true. Consume the flag so subsequent
+            // navigation back into the Player doesn't re-fire the toast.
+            if (ctx?.resumedFromProgress == true) {
+                _resumeToast.tryEmit(Unit)
+                CurrentBook.set(ctx.copy(resumedFromProgress = false))
+            }
+            val item = ctx?.libraryItemId?.let { libraryItemDao.getById(it) }
             if (item != null) {
                 _bookTitle.value = item.title
                 _bookAuthor.value = item.author
-                _coverPath.value = item.coverPath
+                _coverPath.value = libraryRepository.coverPathForLibraryItem(item)
                 _coverOverrideUri.value = item.coverOverrideUri
+                _paletteSeed.value = item.coverPaletteSeed
             }
 
-            // Load chapter list + played set for the chapter sheet (PLY-07).
             val chapters = if (ctx != null) when (ctx.sourceType) {
                 "FOLDER" -> libraryRepository.listFolderChapters(ctx.sourceKey)
                 "ALBUM" -> {
@@ -148,36 +137,27 @@ class PlayerViewModel @Inject constructor(
                 else -> emptyList()
             } else emptyList()
             _currentChapters.value = chapters
+
             if (chapters.isNotEmpty()) {
-                val played = progressDao.listForChapters(chapters.map { it.uri })
-                    .filter { it.positionMs > 0 }
-                    .map { it.chapterUri }
-                    .toSet()
-                _playedChapterUris.value = played
-            }
-
-            // PLY-06: restore per-book speed BEFORE the user can hear a 1.0× moment.
-            // The MediaController retains parameters across prepare(); calling setSpeed
-            // here is a no-op if the speed already matches, otherwise it snaps before
-            // the next playback frame (RESEARCH OQ-3 — RESOLVED).
-            if (item != null) {
-                if (item.playbackSpeed != first.playbackSpeed) {
-                    playbackController.setSpeed(item.playbackSpeed)
-                }
-            }
-
-            // Seed positionMs with the connect snapshot so the first frame of UI is correct
-            // even before the poll loop starts.
-            _positionMs.value = first.positionMs
-
-            // PLY-09: single-fire resume Snackbar.
-            if (!resumeToastFired && first.positionMs > 0) {
-                resumeToastFired = true
-                _resumeSnackbarEvent.tryEmit(Unit)
+                refreshChapterProgress(chapters)
             }
         }
 
-        // 2) BLOCKER 1 — 250ms position-poll loop, gated on isPlaying.
+        // 2) Drive _positionMs from PlaybackState (fires on every seek/discontinuity)
+        //    and from the 250ms poll loop while isPlaying. User drag wins via
+        //    isUserSeeking.
+        viewModelScope.launch {
+            playbackState.collect { state ->
+                // Reset the slider immediately on chapter transition so the thumb
+                // doesn't briefly show the old chapter's position against the new
+                // chapter's duration (slider would jump until the next poll tick).
+                if (state.fileIndex != lastFileIndex) {
+                    lastFileIndex = state.fileIndex
+                    if (!isUserSeeking) _positionMs.value = state.positionMs
+                }
+                if (!isUserSeeking) _positionMs.value = state.positionMs
+            }
+        }
         viewModelScope.launch {
             playbackState
                 .map { it.isPlaying }
@@ -187,54 +167,78 @@ class PlayerViewModel @Inject constructor(
                     if (isPlaying) {
                         positionPollJob = launch {
                             while (isActive) {
-                                _positionMs.value = playbackController.currentPositionMs()
+                                if (!isUserSeeking) {
+                                    _positionMs.value = playbackController.currentPositionMs()
+                                }
                                 delay(250)
                             }
                         }
-                    } else {
-                        // Snap to the exact paused position (PlaybackState reflects it accurately).
-                        _positionMs.value = playbackState.value.positionMs
                     }
                 }
         }
+    }
+
+    private suspend fun refreshChapterProgress(chapters: List<ChapterEntity>) {
+        val rows = progressDao.listForChapters(chapters.map { it.uri })
+        val map = rows.associate { it.chapterUri to it.positionMs }
+        _chapterProgress.value = map
+        _finishedChapterUris.value = chapters
+            .filter { c ->
+                val pos = map[c.uri] ?: 0L
+                c.durationMs > 0L && pos >= (c.durationMs * 0.95).toLong()
+            }
+            .map { it.uri }
+            .toSet()
     }
 
     fun onPlayPause() {
         viewModelScope.launch { playbackController.togglePlayPause() }
     }
 
+    /** Both transport-skip buttons skip 30 seconds. */
     fun onSkipBack() {
-        viewModelScope.launch {
-            val seconds = userPrefsRepository.flow.first().skipBackSeconds
-            playbackController.seekRelative(-seconds * 1000L)
-        }
+        viewModelScope.launch { playbackController.seekRelative(-30_000L) }
     }
 
     fun onSkipForward() {
-        viewModelScope.launch {
-            val seconds = userPrefsRepository.flow.first().skipForwardSeconds
-            playbackController.seekRelative(+seconds * 1000L)
+        viewModelScope.launch { playbackController.seekRelative(+30_000L) }
+    }
+
+    fun onPreviousChapter() {
+        viewModelScope.launch { playbackController.seekToPreviousChapter() }
+    }
+
+    fun onNextChapter() {
+        viewModelScope.launch { playbackController.seekToNextChapter() }
+    }
+
+    /** User started dragging the slider — freeze upstream updates. */
+    fun onScrubStart() {
+        isUserSeeking = true
+    }
+
+    /** Drag tick — slider value drives the displayed position only; do NOT seek the
+     *  player until the user releases (smoother UX, fewer redundant seeks). */
+    fun onScrubChange(positionMs: Long) {
+        if (isUserSeeking) {
+            _positionMs.value = positionMs.coerceAtLeast(0L)
         }
     }
 
-    /**
-     * Chapter-scoped scrubber drag handler. Caller passes the target position within the
-     * current chapter (0..durationMs). fileIndex is read from PlaybackState; we never
-     * cross chapter boundaries from the scrubber (UI-SPEC § Interaction Contract).
-     */
-    fun onScrubTo(positionMs: Long) {
+    /** User released the slider — commit the seek and resume upstream updates. */
+    fun onScrubFinished() {
+        val target = _positionMs.value
         val s = playbackState.value
         viewModelScope.launch {
-            playbackController.seekTo(s.fileIndex, positionMs.coerceAtLeast(0L))
+            playbackController.seekTo(s.fileIndex, target.coerceAtLeast(0L))
+            isUserSeeking = false
         }
     }
 
-    /** Live-apply on every drag tick / chip tap — DO NOT debounce (UI-SPEC contract). */
     fun onSpeedChange(speed: Float) {
         viewModelScope.launch { playbackController.setSpeed(speed) }
     }
 
-    /** Per-book persistence (PLY-06) — write only on dismiss, never per-frame. */
     fun onSpeedPickerOpen() { _speedPickerOpen.value = true }
     fun onSpeedPickerDismiss() {
         _speedPickerOpen.value = false
@@ -243,14 +247,17 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { libraryItemDao.setSpeed(itemId, finalSpeed) }
     }
 
-    fun onChapterSheetOpen() { _chapterSheetOpen.value = true }
+    fun onChapterSheetOpen() {
+        _chapterSheetOpen.value = true
+        // Refresh progress in case the user has been listening since they last opened
+        // the sheet — the sheet is the only surface that shows per-chapter progress.
+        viewModelScope.launch {
+            val chapters = _currentChapters.value
+            if (chapters.isNotEmpty()) refreshChapterProgress(chapters)
+        }
+    }
     fun onChapterSheetDismiss() { _chapterSheetOpen.value = false }
 
-    /**
-     * Chapter-row tap inside the chapter bottom sheet (PLY-07). Closes the sheet, calls
-     * playFromChapter at chapter start. CONTEXT lock: this does NOT re-fire the resume
-     * Snackbar — single-fire guard remains true for the rest of this VM's lifetime.
-     */
     fun onChapterTap(chapterUri: String) {
         _chapterSheetOpen.value = false
         val ctx = CurrentBook.get() ?: return
@@ -266,10 +273,5 @@ class PlayerViewModel @Inject constructor(
                 startPositionMs = 0L,
             )
         }
-    }
-
-    /** Resume Snackbar "Start over" action (PLY-09). */
-    fun onSnackbarStartOver() {
-        viewModelScope.launch { playbackController.seekToChapterStart() }
     }
 }
