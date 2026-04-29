@@ -4,9 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Local audiobook + music player for Android. Single Kotlin/Jetpack Compose app, single module (`:app`). Currently scaffolded as a hello-world; no playback or library code yet.
+Local audiobook + music player for Android. Single Kotlin/Jetpack Compose app, single module (`:app`).
 
-App ID / package: `com.neha.music`. Display name: "Music".
+App ID / package: `com.neha.music`. Display name: "Music". Version `0.1.0` (versionCode 1).
+
+Milestone v1.0 is **complete and shipped on-device** as of 2026-04-29 (see [.planning/STATE.md](.planning/STATE.md)). The app has a working SAF-rooted library scanner, Room v4 persistence, Media3 foreground playback service with system media controls, dual library views (Folders / Albums), Continue Listening rail, Player + Detail screens, and configurable settings. No tests yet. No CI.
 
 ## Toolchain — non-obvious version constraints
 
@@ -65,7 +67,61 @@ To inspect: `adb shell dumpsys package com.neha.music | grep "User [0-9]"`.
 
 - No tests, no lint config, no CI yet — add as the project grows.
 - No Android Studio in use; develop via Claude Code + CLI. There is no IDE-driven layout preview — to see UI changes, build and install on the physical device.
+- A debug-only `PlaybackSmokeActivity` lives in [app/src/debug/](app/src/debug/) for manual exercise of the playback pipeline.
+- Room exports schemas to [app/schemas/](app/schemas/) (KSP arg `room.schemaLocation`). Migrations 1→2, 2→3, 3→4 are byte-matched against those JSON exports — do not hand-edit migration `CREATE` strings without re-exporting.
 - The Gradle wrapper was generated outside this directory (Gradle 9 refuses to run `gradle wrapper` against a project with AGP plugins it can't resolve). To regenerate: `cd /tmp && mkdir gw && cd gw && touch settings.gradle && gradle wrapper --gradle-version <ver> --distribution-type bin && cp -r gradle gradlew gradlew.bat /path/to/project/`.
+
+## Code map
+
+Single Gradle module `:app`, package root `com.neha.music`. Entry points:
+
+- [MusicApp.kt](app/src/main/java/com/neha/music/MusicApp.kt) — `@HiltAndroidApp`. `onCreate` triggers `ScanOrchestrator.startScanIfConfigured()` so a previously-picked SAF root is rescanned on every cold launch.
+- [MainActivity.kt](app/src/main/java/com/neha/music/MainActivity.kt) — `@AndroidEntryPoint`, edge-to-edge Compose host that mounts `MusicNavHost`.
+- [playback/PlaybackService.kt](app/src/main/java/com/neha/music/playback/PlaybackService.kt) — `MediaSessionService` (`@AndroidEntryPoint`), declared with `foregroundServiceType="mediaPlayback"` and intent-filter `androidx.media3.session.MediaSessionService` in [AndroidManifest.xml](app/src/main/AndroidManifest.xml). Owns the single injected `ExoPlayer`. Uses `DefaultMediaNotificationProvider` so the notification persists while paused (SYS-02). `onTaskRemoved` keeps the service alive while media is loaded and fires a non-blocking `ProgressWriter.writeOnce()` to bound progress loss on OEMs that skip `onDestroy`. `onDestroy` synchronously flushes ProgressWriter before releasing the player.
+
+### Packages
+
+| Package | Role |
+|---------|------|
+| `playback/` | `PlaybackService`, `PlaybackController` (singleton coroutine handle around a `MediaController`, all calls bounce through `@MainDispatcher`), `ProgressWriter` (5s ticker + transition-immediate writes, `runBlocking` flush on destroy), `CurrentBook` (process-global source-context stamp read by ProgressWriter), `MediaSourceConfig`, `AudioConfig`, `PlaybackState`. |
+| `library/` | `ScanOrchestrator` (mutex-guarded incremental scan: walks tree, skips chapters whose `(uri, sizeBytes, displayName, parentFolderUri)` signature is unchanged, batches upserts at 25 rows or 250ms, prunes orphans, then `fixupHasDirectAudio()`), `LibraryRepository` (chapter-centric writes; `library_items` rows are created lazily by playback, never by scan — LIB-12), `ScanState`, `TreeNode`, `AlbumGroup`, `RecentItemUi`. |
+| `library/scan/` | `TreeScanner` (`DocumentsContract.query` directly — never `DocumentFile.listFiles`; max depth 8, cycle protection via visited docId set; `parentFolderUri` built once per folder via `buildDocumentUriUsingTree` for stable cross-sibling equality), `ScanModels`, `NaturalOrderComparator`. |
+| `library/metadata/` | `MetadataExtractor` (wraps `MediaMetadataRetriever`), `AudioMetadata`, `CoverCache` (filesystem cache keyed by chapter URI or folder URI). |
+| `data/entity/` | `LibraryItemEntity`, `ChapterEntity`, `FolderEntity`, `ProgressEntity`. |
+| `data/dao/` | `LibraryItemDao`, `ChapterDao`, `FolderDao`, `ProgressDao` — Flow + suspend. |
+| `data/db/` | `AppDatabase` (Room v4, exports schemas), `Converters`. |
+| `prefs/` | `UserPrefs` (skip durations, lastBookId, rootTreeUri, libraryViewMode, folderPathStack), `UserPrefsRepository` (DataStore-backed Flow), `UserPrefsKeys`. |
+| `di/` | Hilt modules: `DatabaseModule`, `PlayerModule`, `PlaybackControllerModule`, `LibraryModule`, `PrefsModule`, `DispatcherModule` (defines `@IoDispatcher` + `@MainDispatcher` qualifiers). |
+| `ui/nav/` | `Routes` (sealed `NavKey`: `Library`, `Player`, `Settings`, `LibraryItemDetail(sourceType, sourceKey)`), `MusicNavHost` (Navigation3 `NavDisplay` with both `rememberSaveableStateHolderNavEntryDecorator` AND `rememberViewModelStoreNavEntryDecorator` — the latter is mandatory so stacked `LibraryItemDetail` entries don't share VM state). The `Routes.Player` entry carries `NavDisplay.transitionSpec` / `popTransitionSpec` metadata so the full player slides up from the bottom on push and slides back down on pop. |
+| `ui/screens/library/` | `LibraryScreen` + `LibraryViewModel`, grid/list cards, Continue Listening rail, view-mode toggle. |
+| `ui/screens/detail/` | `LibraryItemDetailScreen` + VM, `DetailHeader`, `ChapterRow`. |
+| `ui/screens/player/` | `PlayerScreen` + VM, `ChapterBottomSheet`, `SpeedPickerBottomSheet`, `PlayerFormatters`. |
+| `ui/screens/settings/` | `SettingsScreen` + VM (skip durations, library folder swap, etc.). |
+| `ui/components/` | `CoverArt`, `CoverPickerSheet`, `EmptyState`, `MiniPlayer` + `MiniPlayerViewModel` (persistent bar mounted in `LibraryScreen`'s `bottomBar` above the Home/Library `NavigationBar`; renders only while a book is loaded; tap opens the full Player; honors the user's skip-back pref). |
+| `ui/theme/` | Material 3 expressive theme (uses `MaterialExpressiveTheme` / `MaterialShapes` / `MotionScheme` from `androidx.compose.material3:material3` 2026.04.01 — there is no separate `:material3-expressive` artifact; see [app/build.gradle.kts](app/build.gradle.kts) comment). |
+
+### Persistence schema (Room v4)
+
+Chapter-centric — there is no `bookId` foreign key. The `library_items` row is a lightweight per-source-key façade created lazily by playback.
+
+- **`library_items`** — `(id, sourceType, sourceKey, title, author, coverPath, coverOverrideUri, coverPaletteSeed, playbackSpeed, addedAt, lastPlayedAt)`. Unique index on `(sourceType, sourceKey)`. `sourceType` is `"FOLDER"` (`sourceKey` = folder URI string) or `"ALBUM"` (`sourceKey` = `"$albumArtist::$album"`).
+- **`chapters`** — `(id, uri, parentFolderUri, displayName, trackNumber, discNumber, album, albumArtist, artist, title, durationMs, sizeBytes)`. Unique index on `uri`. `sizeBytes` (added in v3→v4) is the SAF `COLUMN_SIZE` and powers the incremental-scan freshness check.
+- **`folders`** — `(folderUri PK, parentFolderUri, displayName, hasDirectAudio)`. `hasDirectAudio` is set by `fixupHasDirectAudio()` at scan completion and gates the Play-folder button.
+- **`progress`** — `(chapterUri PK, positionMs, lastSourceType, lastSourceKey, updatedAt)`. Single source of truth for resume position. `LibraryRepository.rekeyOrphanedProgress` is invoked before deleting orphan chapter rows so progress survives a SAF root swap when album metadata still matches (LIB-03).
+
+Migrations live in [AppDatabase.kt](app/src/main/java/com/neha/music/data/db/AppDatabase.kt) and `MIGRATION_2_3` performs a sanctioned data wipe (chapter-centric reshape — no real users at the time).
+
+### Playback control flow
+
+1. UI (e.g. Continue Listening tap, Detail Resume CTA, chapter-row tap) calls `PlaybackController.playFromChapter(sourceType, sourceKey, libraryItemId, chapters, chapterUri, startPositionMs)` via a ViewModel that pre-fetched `chapters` from `LibraryRepository`.
+2. Controller stamps `CurrentBook` (so ProgressWriter knows what to persist), eagerly bumps `library_items.lastPlayedAt` (so the Continue Listening rail reorders without waiting for a tick), persists `lastBookId` in prefs, caches the ordered chapter URI list (so `PlaybackState.activeChapterUri` can be derived from `currentMediaItemIndex`), builds `MediaItem`s with **both** `setUri` and `setMediaId` set to the chapter URI string (ProgressWriter's mediaId fallback depends on this — RESEARCH Pitfall 2), then `setMediaItems / prepare / play` on the main looper.
+3. `prepareForResume(...)` is the cold-launch variant: same setup, but no `play()` and no `lastPlayedAt` bump — the user taps the play button to start.
+4. `ProgressWriter` (attached in `PlaybackService.onCreate`) listens to player events: 5s ticker while playing, immediate write on `onIsPlayingChanged(false)` / `onMediaItemTransition`. SLA: ≤5s of progress lost on Force Stop.
+5. `onPlayerError` (chapter file revoked / missing) clears the playlist and emits a one-shot `PlaybackErrorEvent.ChapterUnavailable` on `PlaybackController.errors` for the UI Snackbar.
+
+### Planning artifacts
+
+The repo includes a [.planning/](.planning/) GSD workflow tree (`PROJECT.md`, `REQUIREMENTS.md`, `ROADMAP.md`, `STATE.md`, per-phase research/plans/summaries under `phases/`). Inline references like `PLY-08`, `LIB-12`, `SYS-02`, `LIB-03` in code comments are requirement IDs from `REQUIREMENTS.md` — search there when a comment cites one and you need the full rationale.
 
 <!-- GSD:project-start source:PROJECT.md -->
 ## Project

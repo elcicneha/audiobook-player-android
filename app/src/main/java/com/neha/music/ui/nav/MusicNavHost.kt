@@ -1,5 +1,9 @@
 package com.neha.music.ui.nav
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
@@ -51,7 +55,18 @@ fun MusicNavHost() {
                     onBack = { backStack.removeAt(backStack.lastIndex) },
                 )
             }
-            entry(Routes.Player) {
+            entry(
+                Routes.Player,
+                metadata = NavDisplay.transitionSpec {
+                    slideIntoContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Up,
+                    ) togetherWith fadeOut()
+                } + NavDisplay.popTransitionSpec {
+                    fadeIn() togetherWith slideOutOfContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Down,
+                    )
+                },
+            ) {
                 PlayerScreen(
                     onBack = { backStack.removeAt(backStack.lastIndex) }
                 )

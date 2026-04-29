@@ -59,6 +59,7 @@ import com.neha.music.prefs.LibraryViewMode
 import com.neha.music.ui.components.CoverArt
 import com.neha.music.ui.components.CoverPickerSheet
 import com.neha.music.ui.components.EmptyState
+import com.neha.music.ui.components.MiniPlayer
 import java.io.File
 
 /** Target entity for the cover-picker sheet. */
@@ -193,19 +194,22 @@ fun LibraryScreen(
             )
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = mainSection == MainSection.HOME,
-                    onClick = { viewModel.selectMainSection(MainSection.HOME) },
-                    icon = { Icon(Icons.Outlined.Home, contentDescription = null) },
-                    label = { Text("Home") },
-                )
-                NavigationBarItem(
-                    selected = mainSection == MainSection.LIBRARY,
-                    onClick = { viewModel.selectMainSection(MainSection.LIBRARY) },
-                    icon = { Icon(Icons.Outlined.LibraryMusic, contentDescription = null) },
-                    label = { Text("Library") },
-                )
+            Column {
+                MiniPlayer(onClick = onOpenPlayer)
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = mainSection == MainSection.HOME,
+                        onClick = { viewModel.selectMainSection(MainSection.HOME) },
+                        icon = { Icon(Icons.Outlined.Home, contentDescription = null) },
+                        label = { Text("Home") },
+                    )
+                    NavigationBarItem(
+                        selected = mainSection == MainSection.LIBRARY,
+                        onClick = { viewModel.selectMainSection(MainSection.LIBRARY) },
+                        icon = { Icon(Icons.Outlined.LibraryMusic, contentDescription = null) },
+                        label = { Text("Library") },
+                    )
+                }
             }
         },
     ) { padding ->
