@@ -3,13 +3,18 @@ package com.neha.music.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.neha.music.data.dao.LibraryItemDao
 import com.neha.music.data.entity.ChapterEntity
+import com.neha.music.data.entity.LibraryItemEntity
 import com.neha.music.di.MainDispatcher
+import com.neha.music.library.LibraryRepository
+import java.io.File
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,6 +52,7 @@ class PlaybackController @Inject constructor(
     @ApplicationContext private val context: Context,
     @MainDispatcher private val mainDispatcher: CoroutineDispatcher,
     private val libraryItemDao: LibraryItemDao,
+    private val libraryRepository: LibraryRepository,
     private val userPrefsRepository: com.neha.music.prefs.UserPrefsRepository,
 ) {
 
@@ -185,11 +191,15 @@ class PlaybackController @Inject constructor(
 
         // 4. Build MediaItems. Set BOTH setUri and setMediaId to the chapter URI string,
         //    so ProgressWriter's fallback (mediaId when localConfiguration is null) still
-        //    resolves the chapter URI correctly (RESEARCH Pitfall 2).
+        //    resolves the chapter URI correctly (RESEARCH Pitfall 2). Attach MediaMetadata
+        //    so the system notification / lock screen show book title, author, and cover.
+        val libraryItem = libraryItemDao.getById(libraryItemId)
+        val artworkUri = libraryItem?.let { coverArtworkUri(it) }
         val items = chapters.map { c ->
             MediaItem.Builder()
                 .setMediaId(c.uri)
                 .setUri(Uri.parse(c.uri))
+                .setMediaMetadata(buildChapterMetadata(libraryItem, c, artworkUri))
                 .build()
         }
 
@@ -228,16 +238,48 @@ class PlaybackController @Inject constructor(
 
         activeChapterUris = chapters.map { it.uri }
 
+        val libraryItem = libraryItemDao.getById(libraryItemId)
+        val artworkUri = libraryItem?.let { coverArtworkUri(it) }
         val items = chapters.map { c ->
             MediaItem.Builder()
                 .setMediaId(c.uri)
                 .setUri(Uri.parse(c.uri))
+                .setMediaMetadata(buildChapterMetadata(libraryItem, c, artworkUri))
                 .build()
         }
 
         val startIndex = chapters.indexOfFirst { it.uri == chapterUri }.coerceAtLeast(0)
 
         prepareWithoutPlay(items, startIndex, startPositionMs)
+    }
+
+    /**
+     * Build the MediaMetadata stamped on a chapter's MediaItem. Drives what the system
+     * media notification and lock-screen controls display:
+     *  - title: book title (Audible-style — book identity is primary)
+     *  - artist: author
+     *  - displayTitle: chapter display name (rendered as the secondary line)
+     *  - artworkUri: file:// URI of the cached cover, if any.
+     */
+    private fun buildChapterMetadata(
+        item: LibraryItemEntity?,
+        chapter: ChapterEntity,
+        artworkUri: Uri?,
+    ): MediaMetadata {
+        val builder = MediaMetadata.Builder()
+            .setTitle(item?.title ?: chapter.displayName)
+            .setArtist(item?.author ?: chapter.albumArtist ?: chapter.artist)
+            .setDisplayTitle(chapter.title ?: chapter.displayName)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+        if (artworkUri != null) builder.setArtworkUri(artworkUri)
+        return builder.build()
+    }
+
+    private suspend fun coverArtworkUri(item: LibraryItemEntity): Uri? {
+        item.coverOverrideUri?.let { return runCatching { it.toUri() }.getOrNull() }
+        val path = libraryRepository.coverPathForLibraryItem(item) ?: return null
+        return runCatching { Uri.fromFile(File(path)) }.getOrNull()
     }
 
     suspend fun pause() {

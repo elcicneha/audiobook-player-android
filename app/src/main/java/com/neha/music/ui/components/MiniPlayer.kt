@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.neha.music.ui.screens.player.formatChapterTime
 
 /**
  * Persistent mini-player bar. Renders nothing while no book is loaded, so callers can
@@ -86,7 +85,7 @@ fun MiniPlayer(
                     )
                     val remainingMs = (state.durationMs - positionMs).coerceAtLeast(0L)
                     Text(
-                        text = "${formatChapterTime(remainingMs)} left",
+                        text = "${formatRemainingHm(remainingMs)} left",
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -115,4 +114,17 @@ fun MiniPlayer(
             )
         }
     }
+}
+
+/**
+ * Compact remaining-time label for the mini player. Renders "14h 4m" when ≥ 1h,
+ * "4m" when ≥ 1m, and "<1m" under a minute. Coarser than the full Player's
+ * h:mm:ss format — the mini bar only needs an at-a-glance read.
+ */
+private fun formatRemainingHm(ms: Long): String {
+    val totalMin = (ms / 60_000L).coerceAtLeast(0L)
+    if (totalMin == 0L) return "<1m"
+    val h = totalMin / 60L
+    val m = totalMin % 60L
+    return if (h > 0) "${h}h ${m}m" else "${m}m"
 }
