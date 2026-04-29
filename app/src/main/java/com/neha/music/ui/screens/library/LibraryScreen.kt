@@ -533,7 +533,7 @@ private fun FolderRow(
             coverOverrideUri = node.coverOverrideUri,
             coverPath = node.coverPath,
             paletteSeed = node.folderUri.hashCode(),
-            fallbackInitial = node.displayName.firstOrNull()?.toString() ?: "?",
+            title = node.displayName,
             modifier = Modifier.size(56.dp),
             cornerRadius = 8.dp,
         )
@@ -572,7 +572,8 @@ private fun AlbumRow(album: AlbumGroup, onClick: () -> Unit, onPickCover: () -> 
             coverOverrideUri = album.coverOverrideUri,
             coverPath = album.coverPath,
             paletteSeed = (album.albumArtist + "::" + album.album).hashCode(),
-            fallbackInitial = album.album.firstOrNull()?.toString() ?: "?",
+            title = album.album,
+            author = album.albumArtist,
             modifier = Modifier.size(56.dp),
             cornerRadius = 8.dp,
         )
@@ -585,12 +586,8 @@ private fun AlbumRow(album: AlbumGroup, onClick: () -> Unit, onPickCover: () -> 
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val totalMin = album.totalDurationMs / 60_000L
-            val h = totalMin / 60
-            val m = totalMin % 60
-            val length = if (h > 0) "${h}h ${m}m" else "${m}m"
             Text(
-                text = "${album.albumArtist} · ${album.chapterCount} tracks · $length",
+                text = album.albumArtist,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -618,7 +615,7 @@ private fun ChapterRow(
             coverOverrideUri = node.coverOverrideUri,
             coverPath = node.coverPath,
             paletteSeed = node.chapterUri.hashCode(),
-            fallbackInitial = node.displayName.firstOrNull()?.toString() ?: "?",
+            title = node.displayName,
             modifier = Modifier.size(56.dp),
             cornerRadius = 8.dp,
         )

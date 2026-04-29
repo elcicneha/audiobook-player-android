@@ -36,7 +36,8 @@ fun AlbumGridCard(
                 coverOverrideUri = album.coverOverrideUri,
                 coverPath = album.coverPath,
                 paletteSeed = (album.albumArtist + "::" + album.album).hashCode(),
-                fallbackInitial = album.album.firstOrNull()?.toString() ?: "?",
+                title = album.album,
+                author = album.albumArtist,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f),

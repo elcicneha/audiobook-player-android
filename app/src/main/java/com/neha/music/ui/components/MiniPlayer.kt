@@ -70,7 +70,7 @@ fun MiniPlayer(
                     coverOverrideUri = coverOverrideUri,
                     coverPath = coverPath,
                     paletteSeed = paletteSeed,
-                    fallbackInitial = title.firstOrNull()?.toString() ?: "?",
+                    title = title,
                     modifier = Modifier.size(44.dp),
                     cornerRadius = 6.dp,
                 )

@@ -88,7 +88,8 @@ fun ContinueListeningCard(
                     coverOverrideUri = item.coverOverrideUri,
                     coverPath = item.coverPath,
                     paletteSeed = item.item.coverPaletteSeed,
-                    fallbackInitial = item.item.title.firstOrNull()?.toString() ?: "?",
+                    title = item.item.title,
+                    author = item.item.author,
                     modifier = Modifier.matchParentSize(),
                     cornerRadius = 8.dp,
                 )

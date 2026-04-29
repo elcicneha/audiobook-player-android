@@ -14,6 +14,7 @@ import com.neha.music.data.entity.ChapterEntity
 import com.neha.music.data.entity.LibraryItemEntity
 import com.neha.music.di.MainDispatcher
 import com.neha.music.library.LibraryRepository
+import com.neha.music.ui.components.GeneratedCovers
 import java.io.File
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -320,8 +321,18 @@ class PlaybackController @Inject constructor(
 
     private suspend fun coverArtworkUri(item: LibraryItemEntity): Uri? {
         item.coverOverrideUri?.let { return runCatching { it.toUri() }.getOrNull() }
-        val path = libraryRepository.coverPathForLibraryItem(item) ?: return null
-        return runCatching { Uri.fromFile(File(path)) }.getOrNull()
+        val path = libraryRepository.coverPathForLibraryItem(item)
+        if (path != null) {
+            runCatching { Uri.fromFile(File(path)) }.getOrNull()?.let { return it }
+        }
+        // No real cover — surface the same bundled gradient the in-app fallback uses
+        // so the system notification / lock screen show the book's deterministic
+        // background instead of a generic placeholder. Text overlay is intentionally
+        // omitted: the notification renders title/artist itself.
+        val resId = GeneratedCovers.forSeed(item.coverPaletteSeed).drawable
+        return runCatching {
+            Uri.parse("android.resource://${context.packageName}/$resId")
+        }.getOrNull()
     }
 
     suspend fun pause() {

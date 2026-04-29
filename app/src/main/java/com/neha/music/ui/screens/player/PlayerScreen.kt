@@ -131,21 +131,25 @@ fun PlayerScreen(
                 .padding(top = 8.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val hasRealCover = coverOverrideUri != null || coverPath != null
             PlayerHeroCover(
                 coverOverrideUri = coverOverrideUri,
                 coverPath = coverPath,
                 paletteSeed = paletteSeed,
-                fallbackInitial = bookTitle.firstOrNull()?.toString() ?: "?",
+                title = bookTitle.ifEmpty { "—" },
+                author = bookAuthorOpt,
             )
             Spacer(Modifier.height(16.dp))
 
-            PlayerMetadataBlock(
-                title = bookTitle.ifEmpty { "—" },
-                author = bookAuthorOpt ?: "—",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-            )
+            if (hasRealCover) {
+                PlayerMetadataBlock(
+                    title = bookTitle.ifEmpty { "—" },
+                    author = bookAuthorOpt ?: "—",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                )
+            }
             Spacer(Modifier.weight(1f))
 
             ChapterTitleButton(
@@ -231,7 +235,8 @@ private fun PlayerHeroCover(
     coverOverrideUri: String?,
     coverPath: String?,
     paletteSeed: Int,
-    fallbackInitial: String,
+    title: String,
+    author: String?,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         // Cap a bit smaller so the speed/chapters row stays visible on 360x760.
@@ -246,7 +251,8 @@ private fun PlayerHeroCover(
                 coverOverrideUri = coverOverrideUri,
                 coverPath = coverPath,
                 paletteSeed = paletteSeed,
-                fallbackInitial = fallbackInitial,
+                title = title,
+                author = author,
                 modifier = Modifier.size(side),
                 cornerRadius = 12.dp,
             )

@@ -47,7 +47,8 @@ fun DetailHeader(
                 coverOverrideUri = coverOverrideUri,
                 coverPath = coverPath,
                 paletteSeed = paletteSeed,
-                fallbackInitial = title.firstOrNull()?.toString() ?: "?",
+                title = title,
+                author = subtitle,
                 modifier = Modifier.size(side),
                 cornerRadius = 12.dp,
             )
