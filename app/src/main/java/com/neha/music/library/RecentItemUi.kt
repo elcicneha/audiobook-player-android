@@ -25,4 +25,6 @@ data class RecentItemUi(
     val coverPath: String?,
     /** User-picked override URI; takes precedence over [coverPath] when set. */
     val coverOverrideUri: String?,
+    /** True if this is the book the player is currently bound to. */
+    val isCurrentlyPlaying: Boolean = false,
 )

@@ -291,6 +291,13 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun resume(item: RecentItemUi, onPlaybackStarted: () -> Unit = {}) {
+        // Tapping the currently-playing card should not seek or restart playback —
+        // just open the Player. Any new playFromChapter call here would reset the
+        // position to whatever the rail last sampled, which lags by up to 5s.
+        if (item.isCurrentlyPlaying) {
+            onPlaybackStarted()
+            return
+        }
         viewModelScope.launch {
             val chapters = when (item.item.sourceType) {
                 "FOLDER" -> repository.listFolderChapters(item.item.sourceKey)

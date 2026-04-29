@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -91,7 +92,8 @@ fun ContinueListeningCard(
                     modifier = Modifier.matchParentSize(),
                     cornerRadius = 8.dp,
                 )
-                // 48dp circular play overlay; primary fill, onPrimary icon.
+                // 48dp circular overlay; switches to a "now playing" glyph when the
+                // book is the one currently bound to the player.
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -100,8 +102,10 @@ fun ContinueListeningCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = "Resume ${item.item.title}",
+                        imageVector = if (item.isCurrentlyPlaying) Icons.Filled.GraphicEq
+                            else Icons.Filled.PlayArrow,
+                        contentDescription = if (item.isCurrentlyPlaying) "Now playing"
+                            else "Resume ${item.item.title}",
                         tint = MaterialTheme.colorScheme.onPrimary,
                     )
                 }

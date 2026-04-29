@@ -504,23 +504,35 @@ class LibraryRepository @Inject constructor(
      * Per-item lookups (chapter list + most-recent progress + cover-path stat) run on
      * [Dispatchers.Default] via [flowOn].
      */
-    fun observeRecentPlayed(limit: Int = 5): Flow<List<RecentItemUi>> =
-        libraryItemDao.observeAll()
-            .map { items -> items.filter { it.lastPlayedAt != null }.take(limit) }
+    fun observeRecentPlayed(limit: Int = 5): Flow<List<RecentItemUi>> {
+        // 5s tick keeps the rail in sync with ProgressWriter's writes during playback,
+        // since the libraryItemDao flow only re-emits on lastPlayedAt-table changes
+        // (not progress-table changes).
+        val tick = kotlinx.coroutines.flow.flow {
+            while (true) { emit(Unit); kotlinx.coroutines.delay(5_000L) }
+        }
+        return combine(libraryItemDao.observeAll(), tick) { items, _ ->
+            items.filter { it.lastPlayedAt != null }.take(limit)
+        }
             .distinctUntilChanged { a, b ->
                 a.size == b.size && a.zip(b).all { (x, y) ->
                     x.id == y.id && x.lastPlayedAt == y.lastPlayedAt
                 }
             }
+            // Re-emission on tick is allowed past the dedup above by piggybacking on the
+            // chosen comparator (id+lastPlayedAt) — it returns true on tick-only emissions,
+            // suppressing them. To get tick-driven refresh of the *progress* values, we
+            // do the per-item progress lookup downstream and short-circuit the
+            // distinctUntilChanged at the outer flow level instead:
+            .let { upstream ->
+                combine(upstream, tick) { items, _ -> items }
+            }
             .map { items ->
                 items.mapNotNull { toRecentItemUi(it) }
-                    // Defensive: guarantee strict lastPlayedAt-DESC ordering. The upstream
-                    // DAO already orders by lastPlayedAt DESC, but mid-flight emissions
-                    // during a clear/touch can briefly re-pair items in the dedup zip; this
-                    // sort makes the rail's order invariant regardless of upstream timing.
                     .sortedByDescending { it.item.lastPlayedAt ?: 0L }
             }
             .flowOn(Dispatchers.Default)
+    }
 
     private suspend fun toRecentItemUi(item: LibraryItemEntity): RecentItemUi? {
         val chapters: List<ChapterEntity> = when (item.sourceType) {
@@ -550,6 +562,8 @@ class LibraryRepository @Inject constructor(
                 .map { existingCoverPath(it.uri) }
                 .firstOrNull { it != null }
 
+        val isCurrentlyPlaying =
+            com.neha.music.playback.CurrentBook.get()?.libraryItemId == item.id
         return RecentItemUi(
             item = item,
             resumeChapterUri = resumeChapter.uri,
@@ -559,6 +573,7 @@ class LibraryRepository @Inject constructor(
             bookDurationMs = bookDuration,
             coverPath = coverPath,
             coverOverrideUri = item.coverOverrideUri,
+            isCurrentlyPlaying = isCurrentlyPlaying,
         )
     }
 
