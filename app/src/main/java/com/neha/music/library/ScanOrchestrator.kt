@@ -6,7 +6,9 @@ import com.neha.music.di.IoDispatcher
 import com.neha.music.library.metadata.AudioMetadata
 import com.neha.music.library.metadata.CoverCache
 import com.neha.music.library.metadata.MetadataExtractor
+import com.neha.music.library.metadata.coverKeyForChapter
 import com.neha.music.library.metadata.coverKeyForFolder
+import java.io.File
 import com.neha.music.library.scan.ScanProgress
 import com.neha.music.library.scan.ScannedChapter
 import com.neha.music.library.scan.TreeScanner
@@ -120,6 +122,22 @@ class ScanOrchestrator @Inject constructor(
 
                         if (unchanged) {
                             skippedChapters++
+                            // Cover backfill: an earlier scan may have been run before
+                            // embedded-art extraction was wired (or extraction failed
+                            // transiently). If the file is unchanged but no cover exists
+                            // on disk, extract once now to populate the cache.
+                            val coverFile = File(coverCache.pathFor(coverKeyForChapter(uriStr)))
+                            if (!coverFile.exists()) {
+                                val art = withContext(io) {
+                                    runCatching { metadataExtractor.extract(ch.uri).embeddedArt }
+                                        .getOrNull()
+                                }
+                                if (art != null) {
+                                    runCatching {
+                                        coverCache.writeCover(coverKeyForChapter(uriStr), art)
+                                    }
+                                }
+                            }
                         } else {
                             // New or changed file → run metadata extraction (the slow part).
                             val meta = withContext(io) { metadataExtractor.extract(ch.uri) }
