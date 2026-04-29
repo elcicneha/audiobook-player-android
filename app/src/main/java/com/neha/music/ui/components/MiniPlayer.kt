@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.neha.music.ui.util.stripAudioExtension
 
 /**
  * Persistent mini-player bar. Renders nothing while no book is loaded, so callers can
@@ -44,6 +45,7 @@ fun MiniPlayer(
 
     val state by viewModel.playbackState.collectAsState()
     val title by viewModel.title.collectAsState()
+    val cleanTitle = title.stripAudioExtension()
     val coverPath by viewModel.coverPath.collectAsState()
     val coverOverrideUri by viewModel.coverOverrideUri.collectAsState()
     val paletteSeed by viewModel.paletteSeed.collectAsState()
@@ -70,14 +72,14 @@ fun MiniPlayer(
                     coverOverrideUri = coverOverrideUri,
                     coverPath = coverPath,
                     paletteSeed = paletteSeed,
-                    title = title,
+                    title = cleanTitle,
                     modifier = Modifier.size(44.dp),
                     cornerRadius = 6.dp,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = title,
+                        text = cleanTitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,

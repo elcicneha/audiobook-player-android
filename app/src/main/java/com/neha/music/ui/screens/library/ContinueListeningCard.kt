@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.neha.music.library.RecentItemUi
 import com.neha.music.ui.components.CoverArt
+import com.neha.music.ui.util.stripAudioExtension
 
 /**
  * 200dp-wide carousel card for the Continue Listening rail (UI-SPEC §Spacing
@@ -88,7 +89,7 @@ fun ContinueListeningCard(
                     coverOverrideUri = item.coverOverrideUri,
                     coverPath = item.coverPath,
                     paletteSeed = item.item.coverPaletteSeed,
-                    title = item.item.title,
+                    title = item.item.title.stripAudioExtension(),
                     author = item.item.author,
                     modifier = Modifier.matchParentSize(),
                     cornerRadius = 8.dp,
@@ -106,21 +107,21 @@ fun ContinueListeningCard(
                         imageVector = if (item.isCurrentlyPlaying) Icons.Rounded.GraphicEq
                             else Icons.Rounded.PlayArrow,
                         contentDescription = if (item.isCurrentlyPlaying) "Now playing"
-                            else "Resume ${item.item.title}",
+                            else "Resume ${item.item.title.stripAudioExtension()}",
                         tint = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = item.item.title,
+                text = item.item.title.stripAudioExtension(),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = item.resumeChapterDisplayName,
+                text = item.resumeChapterDisplayName.stripAudioExtension(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

@@ -60,6 +60,7 @@ import com.neha.music.ui.components.CoverArt
 import com.neha.music.ui.components.CoverPickerSheet
 import com.neha.music.ui.components.EmptyState
 import com.neha.music.ui.components.MiniPlayer
+import com.neha.music.ui.util.stripAudioExtension
 import java.io.File
 
 /** Target entity for the cover-picker sheet. */
@@ -358,7 +359,7 @@ fun LibraryScreen(
     val target = coverTarget.value
     if (target != null) {
         CoverPickerSheet(
-            targetLabel = target.displayName,
+            targetLabel = target.displayName.stripAudioExtension(),
             canRemove = target.hasOverride,
             onPickGallery = {
                 pickGalleryLauncher.launch(
@@ -533,14 +534,14 @@ private fun FolderRow(
             coverOverrideUri = node.coverOverrideUri,
             coverPath = node.coverPath,
             paletteSeed = node.folderUri.hashCode(),
-            title = node.displayName,
+            title = node.displayName.stripAudioExtension(),
             modifier = Modifier.size(56.dp),
             cornerRadius = 8.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = node.displayName,
+                text = node.displayName.stripAudioExtension(),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -572,7 +573,7 @@ private fun AlbumRow(album: AlbumGroup, onClick: () -> Unit, onPickCover: () -> 
             coverOverrideUri = album.coverOverrideUri,
             coverPath = album.coverPath,
             paletteSeed = (album.albumArtist + "::" + album.album).hashCode(),
-            title = album.album,
+            title = album.album.stripAudioExtension(),
             author = album.albumArtist,
             modifier = Modifier.size(56.dp),
             cornerRadius = 8.dp,
@@ -580,7 +581,7 @@ private fun AlbumRow(album: AlbumGroup, onClick: () -> Unit, onPickCover: () -> 
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = album.album,
+                text = album.album.stripAudioExtension(),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -615,14 +616,14 @@ private fun ChapterRow(
             coverOverrideUri = node.coverOverrideUri,
             coverPath = node.coverPath,
             paletteSeed = node.chapterUri.hashCode(),
-            title = node.displayName,
+            title = node.displayName.stripAudioExtension(),
             modifier = Modifier.size(56.dp),
             cornerRadius = 8.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = node.displayName,
+                text = node.displayName.stripAudioExtension(),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,

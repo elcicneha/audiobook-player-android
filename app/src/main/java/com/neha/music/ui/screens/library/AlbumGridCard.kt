@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.neha.music.library.AlbumGroup
 import com.neha.music.ui.components.CoverArt
+import com.neha.music.ui.util.stripAudioExtension
 
 @Composable
 fun AlbumGridCard(
@@ -36,7 +37,7 @@ fun AlbumGridCard(
                 coverOverrideUri = album.coverOverrideUri,
                 coverPath = album.coverPath,
                 paletteSeed = (album.albumArtist + "::" + album.album).hashCode(),
-                title = album.album,
+                title = album.album.stripAudioExtension(),
                 author = album.albumArtist,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -45,7 +46,7 @@ fun AlbumGridCard(
             )
             Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Text(
-                    text = album.album,
+                    text = album.album.stripAudioExtension(),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.neha.music.library.TreeNode
 import com.neha.music.ui.components.EmptyState
+import com.neha.music.ui.util.stripAudioExtension
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,7 +87,7 @@ fun LibraryItemDetailScreen(
             ) {
                 item {
                     DetailHeader(
-                        title = m.title,
+                        title = m.title.stripAudioExtension(),
                         subtitle = buildLeafSubtitle(m),
                         coverPath = m.coverPath,
                         coverOverrideUri = m.coverOverrideUri,
@@ -99,7 +100,7 @@ fun LibraryItemDetailScreen(
                 }
                 items(items = m.chapters, key = { it.uri }) { c ->
                     ChapterRow(
-                        title = c.displayName,
+                        title = c.displayName.stripAudioExtension(),
                         durationMs = c.durationMs,
                         progressMs = m.chapterProgressMs[c.uri] ?: 0L,
                         isFinished = c.uri in m.finishedChapterUris,
@@ -116,7 +117,7 @@ fun LibraryItemDetailScreen(
             ) {
                 item {
                     DetailHeader(
-                        title = m.title,
+                        title = m.title.stripAudioExtension(),
                         subtitle = "${m.children.size} items · ${formatHoursMinutes(m.totalDurationMs)} total",
                         coverPath = null,
                         coverOverrideUri = null,
@@ -135,13 +136,13 @@ fun LibraryItemDetailScreen(
                 ) { node ->
                     when (node) {
                         is TreeNode.Folder -> FolderRowMinimal(
-                            displayName = node.displayName,
+                            displayName = node.displayName.stripAudioExtension(),
                             onClick = { onOpenChild("FOLDER", node.folderUri) },
                         )
                         // Container-folder Chapter rows are NON-tappable in Phase 4.
                         // The user reaches a tappable version via the parent leaf folder.
                         is TreeNode.Chapter -> ChapterRow(
-                            title = node.displayName,
+                            title = node.displayName.stripAudioExtension(),
                             durationMs = node.durationMs,
                             progressMs = 0L,
                             isFinished = false,

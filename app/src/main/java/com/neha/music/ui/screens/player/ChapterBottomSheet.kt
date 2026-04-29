@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.neha.music.data.entity.ChapterEntity
+import com.neha.music.ui.util.stripAudioExtension
 import com.neha.music.ui.screens.detail.ChapterRow
 
 /**
@@ -85,7 +86,7 @@ fun ChapterBottomSheet(
             LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
                 items(items = chapters, key = { it.uri }) { c ->
                     ChapterRow(
-                        title = c.displayName,
+                        title = c.displayName.stripAudioExtension(),
                         durationMs = c.durationMs,
                         progressMs = chapterProgressMs[c.uri] ?: 0L,
                         isFinished = c.uri in finishedChapterUris,

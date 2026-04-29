@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.neha.music.ui.components.CoverArt
+import com.neha.music.ui.util.stripAudioExtension
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -149,14 +150,14 @@ fun PlayerScreen(
                 coverOverrideUri = coverOverrideUri,
                 coverPath = coverPath,
                 paletteSeed = paletteSeed,
-                title = bookTitle.ifEmpty { "—" },
+                title = bookTitle.stripAudioExtension().ifEmpty { "—" },
                 author = bookAuthorOpt,
             )
             Spacer(Modifier.height(16.dp))
 
             if (hasRealCover) {
                 PlayerMetadataBlock(
-                    title = bookTitle.ifEmpty { "—" },
+                    title = bookTitle.stripAudioExtension().ifEmpty { "—" },
                     author = bookAuthorOpt ?: "—",
                     modifier = Modifier
                         .fillMaxWidth()
@@ -166,7 +167,7 @@ fun PlayerScreen(
             Spacer(Modifier.weight(1f))
 
             ChapterTitleButton(
-                chapterName = activeChapter?.displayName ?: "—",
+                chapterName = activeChapter?.displayName?.stripAudioExtension() ?: "—",
                 onClick = viewModel::onChapterSheetOpen,
                 modifier = Modifier
                     .fillMaxWidth()

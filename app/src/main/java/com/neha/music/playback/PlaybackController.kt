@@ -15,6 +15,7 @@ import com.neha.music.data.entity.LibraryItemEntity
 import com.neha.music.di.MainDispatcher
 import com.neha.music.library.LibraryRepository
 import com.neha.music.ui.components.GeneratedCovers
+import com.neha.music.ui.util.stripAudioExtension
 import java.io.File
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -310,9 +311,9 @@ class PlaybackController @Inject constructor(
         artworkUri: Uri?,
     ): MediaMetadata {
         val builder = MediaMetadata.Builder()
-            .setTitle(item?.title ?: chapter.displayName)
+            .setTitle((item?.title ?: chapter.displayName).stripAudioExtension())
             .setArtist(item?.author ?: chapter.albumArtist ?: chapter.artist)
-            .setDisplayTitle(chapter.title ?: chapter.displayName)
+            .setDisplayTitle((chapter.title ?: chapter.displayName).stripAudioExtension())
             .setIsBrowsable(false)
             .setIsPlayable(true)
         if (artworkUri != null) builder.setArtworkUri(artworkUri)
