@@ -1,7 +1,9 @@
 package com.neha.music.ui.screens.settings
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.neha.music.library.ScanOrchestrator
 import com.neha.music.prefs.UserPrefs
 import com.neha.music.prefs.UserPrefsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -11,17 +13,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/**
- * ViewModel for the Settings screen.
- *
- * Phase 06-01 ships the screen scaffold only — this VM exposes [prefs] so plans
- * 06-02 (skip durations) and 06-03 (change library folder) can wire row state
- * by widening the constructor and adding action methods. Do not delete the
- * binding; downstream plans depend on it being present.
- */
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val userPrefsRepository: UserPrefsRepository,
+    private val scanOrchestrator: ScanOrchestrator,
 ) : ViewModel() {
 
     val prefs: StateFlow<UserPrefs> = userPrefsRepository.flow.stateIn(
@@ -36,5 +31,21 @@ class SettingsViewModel @Inject constructor(
 
     fun setSkipForwardSeconds(seconds: Int) {
         viewModelScope.launch { userPrefsRepository.setSkipForwardSeconds(seconds) }
+    }
+
+    /**
+     * Persist the new SAF tree URI and trigger a rescan. Progress preservation across
+     * the swap is handled transparently by ScanOrchestrator's pre-prune rekey path
+     * (no LIB-03-specific orchestration here).
+     *
+     * SAF takePersistableUriPermission must be called by the UI layer (Context-bound)
+     * before invoking this method, mirroring the LibraryScreen.treeLauncher pattern.
+     */
+    fun onRootTreePicked(uri: String) {
+        viewModelScope.launch {
+            userPrefsRepository.setRootTreeUri(uri)
+            userPrefsRepository.setFolderPathStack(listOf(null))
+            scanOrchestrator.startScan(Uri.parse(uri))
+        }
     }
 }

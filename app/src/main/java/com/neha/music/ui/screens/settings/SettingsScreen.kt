@@ -1,5 +1,10 @@
 package com.neha.music.ui.screens.settings
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -28,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 
@@ -45,6 +52,19 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.prefs.collectAsState()
+    val context = LocalContext.current
+
+    val treeLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+            viewModel.onRootTreePicked(uri.toString())
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -99,7 +119,18 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            // PLAN 06-03 wires change-folder row here.
+            ListItem(
+                modifier = Modifier.clickable { treeLauncher.launch(null) },
+                leadingContent = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
+                headlineContent = { Text("Change library folder") },
+                supportingContent = {
+                    Text(
+                        text = prefs.rootTreeUri?.let { Uri.parse(it).lastPathSegment ?: it }
+                            ?: "Not set",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+            )
             Spacer(Modifier.height(4.dp))
 
             HorizontalDivider()

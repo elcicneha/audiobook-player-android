@@ -242,28 +242,21 @@ fun LibraryScreen(
 
             // ----- Library section -----
 
-            // Scan state row + Re-pick library control.
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                when (val s = scanState) {
-                    ScanState.Idle -> Text("Idle", style = MaterialTheme.typography.bodyMedium)
-                    is ScanState.Scanning -> Text(
-                        "Scanning… ${s.chaptersFound} chapters",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    is ScanState.Completed -> Text(
-                        "Scan complete · ${s.chaptersFound} chapters",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    is ScanState.Error -> Text(
-                        "Scan error: ${s.message}",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { treeLauncher.launch(null) }) { Text("Re-pick root") }
-                }
+            // Scan state row. Folder re-pick lives in Settings → Library →
+            // "Change library folder" — single source of truth, no duplicate surface here.
+            when (val s = scanState) {
+                is ScanState.Scanning -> Text(
+                    "Scanning… ${s.chaptersFound} chapters",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                is ScanState.Error -> Text(
+                    "Scan error: ${s.message}",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                ScanState.Idle, is ScanState.Completed -> { /* no chrome — quiet success */ }
             }
 
             // Tabs.
