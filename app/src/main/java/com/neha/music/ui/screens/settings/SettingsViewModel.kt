@@ -9,6 +9,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * ViewModel for the Settings screen.
@@ -28,4 +29,12 @@ class SettingsViewModel @Inject constructor(
         started = SharingStarted.Eagerly,
         initialValue = UserPrefs(),
     )
+
+    fun setSkipBackSeconds(seconds: Int) {
+        viewModelScope.launch { userPrefsRepository.setSkipBackSeconds(seconds) }
+    }
+
+    fun setSkipForwardSeconds(seconds: Int) {
+        viewModelScope.launch { userPrefsRepository.setSkipForwardSeconds(seconds) }
+    }
 }
