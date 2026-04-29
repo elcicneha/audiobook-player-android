@@ -33,6 +33,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
@@ -40,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,6 +135,23 @@ fun LibraryScreen(
         }
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // PLY-10: collect the cold-launch resume event from VM and present the Snackbar.
+    // Single-fire is enforced inside LibraryViewModel; this side just renders.
+    LaunchedEffect(Unit) {
+        viewModel.resumeSnackbarEvent.collect {
+            val result = snackbarHostState.showSnackbar(
+                message = "Starting playback from where you left off",
+                actionLabel = "Start over",
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.seekToChapterStart()
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -170,6 +192,7 @@ fun LibraryScreen(
                 )
             }
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             modifier = Modifier
