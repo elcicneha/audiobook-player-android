@@ -34,6 +34,19 @@ interface LibraryItemDao {
     @Query("UPDATE library_items SET coverOverrideUri = :uri WHERE id = :id")
     suspend fun setCoverOverride(id: Long, uri: String?)
 
+    /**
+     * Move a LibraryItem row from one sourceKey to another (same sourceType). Used by
+     * the post-scan rekey to follow chapter URI changes when the SAF root swaps. UPDATE
+     * OR REPLACE so that if a row already exists at the new key (auto-created during the
+     * scan), the conflicting row is dropped and ours wins, preserving the override.
+     * Returns the number of rows affected (0 if no row at oldKey).
+     */
+    @Query(
+        "UPDATE OR REPLACE library_items SET sourceKey = :newKey " +
+            "WHERE sourceType = :sourceType AND sourceKey = :oldKey"
+    )
+    suspend fun updateSourceKey(sourceType: String, oldKey: String, newKey: String): Int
+
     @Query("SELECT * FROM library_items ORDER BY lastPlayedAt DESC, addedAt DESC")
     fun observeAll(): Flow<List<LibraryItemEntity>>
 }

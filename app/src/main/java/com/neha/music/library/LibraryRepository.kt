@@ -93,6 +93,82 @@ class LibraryRepository @Inject constructor(
         uris.chunked(500).forEach { folderDao.deleteByUris(it) }
     }
 
+    /**
+     * Phase 6 LIB-03: when chapter URIs change between scans (typically because the user
+     * picked a different SAF root that points at the same files), reattach progress rows
+     * and chapter cover overrides to the new chapter URIs by matching on album metadata.
+     *
+     * Match key: (albumArtist or artist, album, trackNumber or displayName). A chapter
+     * with no album/albumArtist tags cannot match — its progress drops on a tree swap.
+     *
+     * MUST be called BEFORE [deleteChaptersByUris] so the orphan rows are still queryable
+     * for their old metadata. Returns counts for diagnostics / SUMMARY.
+     */
+    suspend fun rekeyOrphanedProgress(orphanedChapterUris: Set<String>): RekeyResult {
+        if (orphanedChapterUris.isEmpty()) return RekeyResult(0, 0)
+
+        // Snapshot orphan rows (still in DB at this point in the scan lifecycle).
+        val orphanChapters = orphanedChapterUris
+            .mapNotNull { chapterDao.getByUri(it) }
+        if (orphanChapters.isEmpty()) return RekeyResult(0, 0)
+
+        val orphanProgress = progressDao
+            .listForChapters(orphanedChapterUris.toList())
+            .associateBy { it.chapterUri }
+
+        // Build lookup of NEW chapters keyed by match identity.
+        val newChapterUris = chapterDao.listAllSignatures()
+            .map { it.uri }
+            .filter { it !in orphanedChapterUris }
+        val newByKey = HashMap<MatchKey, ChapterEntity>(newChapterUris.size)
+        for (uri in newChapterUris) {
+            val ch = chapterDao.getByUri(uri) ?: continue
+            val k = matchKey(ch) ?: continue
+            // First writer wins — duplicate keys (rare; tagged duplicates) are skipped.
+            newByKey.putIfAbsent(k, ch)
+        }
+
+        var progressRekeyed = 0
+        var coverRekeyed = 0
+
+        for (old in orphanChapters) {
+            val key = matchKey(old) ?: continue
+            val newCh = newByKey[key] ?: continue
+            if (newCh.uri == old.uri) continue
+
+            orphanProgress[old.uri]?.let { p ->
+                progressDao.delete(p.chapterUri)
+                progressDao.upsert(p.copy(chapterUri = newCh.uri))
+                progressRekeyed++
+            }
+
+            val moved = libraryItemDao.updateSourceKey(
+                sourceType = "CHAPTER",
+                oldKey = old.uri,
+                newKey = newCh.uri,
+            )
+            if (moved > 0) coverRekeyed++
+        }
+
+        return RekeyResult(progressRekeyed, coverRekeyed)
+    }
+
+    private fun matchKey(c: ChapterEntity): MatchKey? {
+        val artist = (c.albumArtist?.takeIf { it.isNotBlank() }
+            ?: c.artist?.takeIf { it.isNotBlank() })
+            ?: return null
+        val album = c.album?.takeIf { it.isNotBlank() } ?: return null
+        val track: Any = c.trackNumber ?: c.displayName
+        return MatchKey(artist, album, track)
+    }
+
+    private data class MatchKey(val artist: String, val album: String, val track: Any)
+
+    data class RekeyResult(
+        val progressRekeyed: Int,
+        val coverOverridesRekeyed: Int,
+    )
+
     suspend fun upsertScannedFolder(folder: ScannedFolder, hasDirectAudio: Boolean = false) {
         folderDao.upsertAll(
             listOf(
@@ -120,9 +196,14 @@ class LibraryRepository @Inject constructor(
     // ----- Dual-view queries -------------------------------------------------------------
 
     fun observeFolderTree(parent: String?): Flow<List<TreeNode>> {
-        val foldersFlow = folderDao.observeChildFolders(parent)
+        // At the top of the folders view (parent == null) we never want to surface the
+        // SAF root itself as a tappable "(root)" row — show its CHILDREN directly.
+        // Direct chapters at the SAF root continue to be hidden in folders view; they
+        // surface via the standalone-single-file path (cedd150) on the rail.
+        val foldersFlow = if (parent == null) folderDao.observeChildrenOfRoot()
+            else folderDao.observeChildFolders(parent)
         val chaptersFlow: Flow<List<ChapterEntity>> =
-            if (parent == null) flowOf(emptyList())
+            if (parent == null) chapterDao.observeRootDirectChapters()
             else chapterDao.observeDirectChapters(parent)
         val itemsFlow = libraryItemDao.observeAll()
 

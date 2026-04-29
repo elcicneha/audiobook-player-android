@@ -27,6 +27,22 @@ interface FolderDao {
     @Query("SELECT * FROM folders WHERE parentFolderUri IS :parent ORDER BY displayName COLLATE NOCASE")
     suspend fun listChildFolders(parent: String?): List<FolderEntity>
 
+    /**
+     * "Top of folders view" — returns folders whose parent is the SAF root folder.
+     * Distinct from observeChildFolders(null), which returns the SAF root itself
+     * (only one row, with no parent). Used by LibraryRepository.observeFolderTree
+     * so the user never sees the root as a "(root)" tappable folder.
+     */
+    @Query(
+        """
+        SELECT child.* FROM folders child
+        JOIN folders root ON root.folderUri = child.parentFolderUri
+        WHERE root.parentFolderUri IS NULL
+        ORDER BY child.displayName COLLATE NOCASE
+        """
+    )
+    fun observeChildrenOfRoot(): Flow<List<FolderEntity>>
+
     @Query("SELECT * FROM folders WHERE folderUri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): FolderEntity?
 

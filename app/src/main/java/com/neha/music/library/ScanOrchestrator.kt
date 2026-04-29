@@ -155,7 +155,13 @@ class ScanOrchestrator @Inject constructor(
                         // Prune rows whose URIs no longer exist on disk.
                         val orphanedChapters = knownByUri.keys - seenChapterUris
                         val orphanedFolders = knownFolderUris - seenFolderUris
+
+                        // Phase 6 LIB-03: rekey progress + chapter cover overrides from
+                        // orphans to matching new chapters by album metadata. MUST run
+                        // before deleteChaptersByUris so the orphan rows are still
+                        // queryable for their old metadata.
                         if (orphanedChapters.isNotEmpty()) {
+                            repository.rekeyOrphanedProgress(orphanedChapters)
                             repository.deleteChaptersByUris(orphanedChapters)
                         }
                         if (orphanedFolders.isNotEmpty()) {

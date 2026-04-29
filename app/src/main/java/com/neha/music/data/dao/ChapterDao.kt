@@ -32,6 +32,20 @@ interface ChapterDao {
     @Query("SELECT * FROM chapters WHERE parentFolderUri = :parent")
     suspend fun listDirectChapters(parent: String): List<ChapterEntity>
 
+    /**
+     * Direct chapters of the SAF root folder. Used by the top of the folders view so
+     * standalone audio files sitting loose at the root surface as chapter rows even
+     * after observeChildrenOfRoot drops the root folder itself.
+     */
+    @Query(
+        """
+        SELECT c.* FROM chapters c
+        JOIN folders root ON root.folderUri = c.parentFolderUri
+        WHERE root.parentFolderUri IS NULL
+        """
+    )
+    fun observeRootDirectChapters(): Flow<List<ChapterEntity>>
+
     @Query(
         """
         SELECT
