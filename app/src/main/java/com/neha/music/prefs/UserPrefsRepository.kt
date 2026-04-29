@@ -14,7 +14,7 @@ class UserPrefsRepository @Inject constructor(
 ) {
     val flow: Flow<UserPrefs> = dataStore.data.map { prefs ->
         UserPrefs(
-            skipBackSeconds = prefs[UserPrefsKeys.SKIP_BACK_SECONDS] ?: 10,
+            skipBackSeconds = prefs[UserPrefsKeys.SKIP_BACK_SECONDS] ?: 30,
             skipForwardSeconds = prefs[UserPrefsKeys.SKIP_FORWARD_SECONDS] ?: 30,
             lastBookId = prefs[UserPrefsKeys.LAST_BOOK_ID],
             rootTreeUri = prefs[UserPrefsKeys.ROOT_TREE_URI],
