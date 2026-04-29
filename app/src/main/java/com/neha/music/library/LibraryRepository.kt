@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -131,10 +132,26 @@ class LibraryRepository @Inject constructor(
                     .thenBy { it.trackNumber ?: Int.MAX_VALUE }
                     .thenBy(NaturalOrderComparator) { it.displayName }
             )
-            // (sourceType, sourceKey) → coverOverrideUri lookup
-            val overrideByKey = items
+            val folderOverrideByKey = items
                 .filter { it.sourceType == "FOLDER" && it.coverOverrideUri != null }
                 .associate { it.sourceKey to it.coverOverrideUri!! }
+            val chapterOverrideByKey = items
+                .filter { it.sourceType == "CHAPTER" && it.coverOverrideUri != null }
+                .associate { it.sourceKey to it.coverOverrideUri!! }
+            // ALBUM key is "albumArtist::album". For folder ↔ album sync, build a
+            // reverse lookup: for each ALBUM override, find the parent folders of any of
+            // its chapters and project the override onto each of those folders. A folder
+            // with multiple albums simply takes the first one's override (per spec).
+            val albumOverrides = items.filter { it.sourceType == "ALBUM" && it.coverOverrideUri != null }
+            val folderOverrideFromAlbum = HashMap<String, String>()
+            for (album in albumOverrides) {
+                val parts = album.sourceKey.split("::", limit = 2)
+                if (parts.size != 2) continue
+                val albumChapters = chapterDao.listAlbumChapters(parts[0], parts[1])
+                for (ch in albumChapters) {
+                    folderOverrideFromAlbum.putIfAbsent(ch.parentFolderUri, album.coverOverrideUri!!)
+                }
+            }
 
             val folderNodes = folders.map { f ->
                 val embeddedCover = if (f.hasDirectAudio) {
@@ -144,7 +161,8 @@ class LibraryRepository @Inject constructor(
                     folderUri = f.folderUri,
                     displayName = f.displayName,
                     hasDirectAudio = f.hasDirectAudio,
-                    coverOverrideUri = overrideByKey[f.folderUri],
+                    coverOverrideUri = folderOverrideByKey[f.folderUri]
+                        ?: folderOverrideFromAlbum[f.folderUri],
                     coverPath = embeddedCover,
                 )
             }
@@ -153,6 +171,8 @@ class LibraryRepository @Inject constructor(
                     chapterUri = c.uri,
                     displayName = c.displayName,
                     durationMs = c.durationMs,
+                    coverOverrideUri = chapterOverrideByKey[c.uri]
+                        ?: folderOverrideByKey[c.parentFolderUri],
                     coverPath = existingCoverPath(c.uri),
                 )
             }
@@ -167,6 +187,10 @@ class LibraryRepository @Inject constructor(
      * Folder cover precedence:
      * 1. Sidecar image (cover.jpg / folder.png / etc) if the scanner copied one to CoverCache.
      * 2. First direct chapter's embedded art that exists on disk.
+     *
+     * Does NOT recurse into subfolders — a parent folder of many book-folders should
+     * not borrow art from one of its children, otherwise the root tile shows the cover
+     * of an arbitrary book.
      */
     private suspend fun pickFolderCoverPath(folderUri: String): String? {
         existingFolderSidecarPath(folderUri)?.let { return it }
@@ -194,23 +218,126 @@ class LibraryRepository @Inject constructor(
     }
 
     fun observeAlbums(): Flow<List<AlbumGroup>> =
-        chapterDao.observeAlbums()
-            .map { rows -> rows.map { toAlbumGroup(it) } }
+        combine(chapterDao.observeAlbums(), libraryItemDao.observeAll()) { rows, items ->
+            val albumOverride = items
+                .filter { it.sourceType == "ALBUM" && it.coverOverrideUri != null }
+                .associate { it.sourceKey to it.coverOverrideUri!! }
+            val folderOverride = items
+                .filter { it.sourceType == "FOLDER" && it.coverOverrideUri != null }
+                .associate { it.sourceKey to it.coverOverrideUri!! }
+            rows.map { toAlbumGroup(it, albumOverride, folderOverride) }
+        }
             .distinctUntilChanged()
             .conflate()
             .flowOn(Dispatchers.Default)
 
-    private suspend fun toAlbumGroup(r: AlbumRow): AlbumGroup {
-        // Cover precedence: parent folder sidecar → chapter embedded art.
+    /**
+     * Resolves the on-disk cover-art path for a [LibraryItemEntity] using the same
+     * precedence as the library views. Used by the Player surface so its hero cover
+     * matches what the user saw on the library tile they tapped.
+     *
+     * Precedence:
+     *  - FOLDER source: folder sidecar → first direct chapter's embedded art.
+     *  - ALBUM source: parent folder's sidecar of any chapter → first chapter's
+     *    embedded art across the whole album.
+     */
+    suspend fun coverPathForLibraryItem(item: LibraryItemEntity): String? {
+        return when (item.sourceType) {
+            "FOLDER" -> pickFolderCoverPath(item.sourceKey)
+            "ALBUM" -> {
+                val parts = item.sourceKey.split("::", limit = 2)
+                if (parts.size != 2) return null
+                val (artist, album) = parts[0] to parts[1]
+                val all = chapterDao.listAlbumChapters(artist, album)
+                if (all.isEmpty()) return null
+                for (c in all) {
+                    existingFolderSidecarPath(c.parentFolderUri)?.let { return it }
+                }
+                for (c in all) {
+                    val p = existingCoverPath(c.uri)
+                    if (p != null) return p
+                }
+                null
+            }
+            "CHAPTER" -> existingCoverPath(item.sourceKey)
+                ?: chapterDao.getByUri(item.sourceKey)?.parentFolderUri
+                    ?.let { existingFolderSidecarPath(it) }
+            else -> null
+        }
+    }
+
+    /**
+     * Resolves the user-set cover override for a [LibraryItemEntity], including the
+     * folder ↔ album sync described in [observeAlbums] / [observeFolderTree]. Used by
+     * the Player surface so the hero cover honors a folder override even when it was
+     * set on the sibling album, and vice versa.
+     */
+    suspend fun coverOverrideUriForLibraryItem(item: LibraryItemEntity): String? {
+        if (item.coverOverrideUri != null) return item.coverOverrideUri
+        return when (item.sourceType) {
+            "FOLDER" -> {
+                val albumOverride = libraryItemDao.observeAll()
+                    .firstOrNull()
+                    ?.firstOrNull { o ->
+                        o.sourceType == "ALBUM" && o.coverOverrideUri != null && run {
+                            val parts = o.sourceKey.split("::", limit = 2)
+                            if (parts.size != 2) return@run false
+                            val all = chapterDao.listAlbumChapters(parts[0], parts[1])
+                            all.any { it.parentFolderUri == item.sourceKey }
+                        }
+                    }
+                albumOverride?.coverOverrideUri
+            }
+            "ALBUM" -> {
+                val parts = item.sourceKey.split("::", limit = 2)
+                if (parts.size != 2) return null
+                val all = chapterDao.listAlbumChapters(parts[0], parts[1])
+                val folderUris = all.map { it.parentFolderUri }.distinct()
+                var found: String? = null
+                for (uri in folderUris) {
+                    val o = libraryItemDao.findBySource("FOLDER", uri)?.coverOverrideUri
+                    if (o != null) { found = o; break }
+                }
+                found
+            }
+            "CHAPTER" -> {
+                val ch = chapterDao.getByUri(item.sourceKey) ?: return null
+                libraryItemDao.findBySource("FOLDER", ch.parentFolderUri)?.coverOverrideUri
+            }
+            else -> null
+        }
+    }
+
+    private suspend fun toAlbumGroup(
+        r: AlbumRow,
+        albumOverrideByKey: Map<String, String>,
+        folderOverrideByKey: Map<String, String>,
+    ): AlbumGroup {
+        val albumKey = "${r.albumArtist}::${r.album}"
         val parent = chapterDao.getByUri(r.coverChapterUri)?.parentFolderUri
         val cover = parent?.let { existingFolderSidecarPath(it) }
             ?: existingCoverPath(r.coverChapterUri)
+            ?: run {
+                val all = chapterDao.listAlbumChapters(r.albumArtist, r.album)
+                all.asSequence()
+                    .map { existingCoverPath(it.uri) }
+                    .firstOrNull { it != null }
+            }
+        // Folder ↔ album sync: if the album has no override but any chapter's parent
+        // folder does, use the folder override.
+        val albumOverride = albumOverrideByKey[albumKey] ?: run {
+            val all = chapterDao.listAlbumChapters(r.albumArtist, r.album)
+            all.asSequence()
+                .mapNotNull { folderOverrideByKey[it.parentFolderUri] }
+                .firstOrNull()
+        }
         return AlbumGroup(
             albumArtist = r.albumArtist,
             album = r.album,
             chapterCount = r.chapterCount,
             totalDurationMs = r.totalDurationMs,
             coverChapterUri = r.coverChapterUri,
+            coverOverrideUri = albumOverride,
             coverPath = cover,
         )
     }
@@ -342,6 +469,9 @@ class LibraryRepository @Inject constructor(
 
         val coverPath = existingCoverPath(resumeChapter.uri)
             ?: existingFolderSidecarPath(resumeChapter.parentFolderUri)
+            ?: chapters.asSequence()
+                .map { existingCoverPath(it.uri) }
+                .firstOrNull { it != null }
 
         return RecentItemUi(
             item = item,

@@ -14,6 +14,7 @@ sealed interface TreeNode {
         val chapterUri: String,
         val displayName: String,
         val durationMs: Long,
+        val coverOverrideUri: String? = null,
         val coverPath: String? = null,
     ) : TreeNode
 }
