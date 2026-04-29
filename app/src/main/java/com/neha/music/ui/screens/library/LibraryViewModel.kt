@@ -15,12 +15,9 @@ import com.neha.music.prefs.UserPrefsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -44,14 +41,6 @@ class LibraryViewModel @Inject constructor(
     private val progressDao: com.neha.music.data.dao.ProgressDao,
 ) : ViewModel() {
 
-    /**
-     * PLY-10: cold-launch auto-load resume Snackbar. Emitted once from the init block
-     * when lastBookId resolves to a chapter with positionMs > 0. LibraryScreen
-     * collects this in a LaunchedEffect and shows a Snackbar with "Start over" action.
-     */
-    private val _resumeSnackbarEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val resumeSnackbarEvent: SharedFlow<Unit> = _resumeSnackbarEvent.asSharedFlow()
-
     val rootTreeUri: StateFlow<String?> = prefs.flow
         .map { it.rootTreeUri }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -73,47 +62,6 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             val initialRail = repository.observeRecentPlayed(limit = 5).first()
             if (initialRail.isEmpty()) _mainSection.value = MainSection.LIBRARY
-        }
-        // PLY-10: cold-launch auto-load. Reads lastBookId once; if it resolves to a
-        // chapter with progress > 0, fires playFromChapter and emits the resume
-        // Snackbar event for LibraryScreen to host. Silent skip on every failure
-        // (stale id, empty book, no progress) — RESEARCH Pitfall 6.
-        //
-        // BLOCKER 4 fix: call setSpeed(item.playbackSpeed) BEFORE playFromChapter so the
-        // saved per-book speed is already in effect when the decoder reads its first
-        // frame. Media3 honors PlaybackParameters set on the controller across the next
-        // prepare() (RESEARCH OQ-3 RESOLVED), so this ordering eliminates the audible
-        // 1.0× moment that the previous Library→Continue→Player flow would have produced.
-        viewModelScope.launch {
-            val snapshot = prefs.flow.first()
-            val lastId = snapshot.lastBookId ?: return@launch
-            val item = libraryItemDao.getById(lastId) ?: return@launch
-            val chapters = when (item.sourceType) {
-                "FOLDER" -> repository.listFolderChapters(item.sourceKey)
-                "ALBUM" -> {
-                    val parts = item.sourceKey.split("::", limit = 2)
-                    if (parts.size != 2) return@launch
-                    repository.listAlbumChapters(parts[0], parts[1])
-                }
-                else -> return@launch
-            }
-            if (chapters.isEmpty()) return@launch
-            val recent = progressDao.findMostRecentForChapters(chapters.map { it.uri })
-                ?: return@launch
-            if (recent.positionMs <= 0L) return@launch  // No real progress — skip auto-load.
-
-            // BLOCKER 4 — restore saved speed BEFORE play, so no audible 1.0× moment.
-            playbackController.setSpeed(item.playbackSpeed)
-
-            playbackController.playFromChapter(
-                sourceType = item.sourceType,
-                sourceKey = item.sourceKey,
-                libraryItemId = item.id,
-                chapters = chapters,
-                chapterUri = recent.chapterUri,
-                startPositionMs = recent.positionMs,
-            )
-            _resumeSnackbarEvent.tryEmit(Unit)
         }
     }
 
@@ -210,6 +158,36 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    fun setCoverOverrideForChapter(chapterUri: String, displayName: String, overrideUri: String?) {
+        viewModelScope.launch {
+            val item = repository.getOrCreateLibraryItem(
+                sourceType = "CHAPTER",
+                sourceKey = chapterUri,
+                displayTitle = displayName,
+                displayAuthor = null,
+                paletteSeed = chapterUri.hashCode(),
+            )
+            repository.setCoverOverride(item.id, overrideUri)
+        }
+    }
+
+    fun setCoverOverrideForAlbum(
+        albumArtist: String,
+        album: String,
+        overrideUri: String?,
+    ) {
+        viewModelScope.launch {
+            val item = repository.getOrCreateLibraryItem(
+                sourceType = "ALBUM",
+                sourceKey = "$albumArtist::$album",
+                displayTitle = album,
+                displayAuthor = albumArtist.takeIf { it.isNotBlank() },
+                paletteSeed = (albumArtist + "::" + album).hashCode(),
+            )
+            repository.setCoverOverride(item.id, overrideUri)
+        }
+    }
+
     /** LIB-07: top-bar icon tap; flips persisted view mode for the Albums tab. */
     fun toggleViewMode() {
         viewModelScope.launch {
@@ -251,14 +229,24 @@ class LibraryViewModel @Inject constructor(
                 displayAuthor = author,
                 paletteSeed = seed,
             )
-            val startUri = startChapterUri ?: chapters.first().uri
+            // If the user is launching the whole folder (no specific chapter requested)
+            // and there's saved progress, resume from there + flag the resume toast.
+            val recent = if (startChapterUri == null) {
+                progressDao.findMostRecentForChapters(chapters.map { it.uri })
+            } else null
+            val resumed = recent != null && recent.positionMs > 0L
+            val startUri = startChapterUri
+                ?: recent?.chapterUri
+                ?: chapters.first().uri
+            val startPos = if (resumed) recent!!.positionMs else 0L
             playbackController.playFromChapter(
                 sourceType = "FOLDER",
                 sourceKey = folderUri,
                 libraryItemId = item.id,
                 chapters = chapters,
                 chapterUri = startUri,
-                startPositionMs = 0L,
+                startPositionMs = startPos,
+                resumedFromProgress = resumed,
             )
             onPlaybackStarted()
         }

@@ -33,10 +33,6 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
@@ -44,7 +40,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,8 +55,18 @@ import com.neha.music.library.ScanState
 import com.neha.music.library.TreeNode
 import com.neha.music.prefs.LibraryViewMode
 import com.neha.music.ui.components.CoverArt
+import com.neha.music.ui.components.CoverPickerSheet
 import com.neha.music.ui.components.EmptyState
 import java.io.File
+
+/** Target entity for the cover-picker sheet. */
+private sealed interface CoverTarget {
+    val displayName: String
+    val hasOverride: Boolean
+    data class Folder(val folderUri: String, override val displayName: String, override val hasOverride: Boolean) : CoverTarget
+    data class Chapter(val chapterUri: String, override val displayName: String, override val hasOverride: Boolean) : CoverTarget
+    data class Album(val albumArtist: String, val album: String, override val displayName: String, override val hasOverride: Boolean) : CoverTarget
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,7 +98,7 @@ fun LibraryScreen(
         viewModel.navigateUp()
     }
 
-    val selectedFolderForCover = remember { mutableStateOf<Pair<String, String>?>(null) }
+    val coverTarget = remember { mutableStateOf<CoverTarget?>(null) }
 
     val treeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -107,49 +112,48 @@ fun LibraryScreen(
         }
     }
 
-    val pickImageLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { galleryUri ->
-        val target = selectedFolderForCover.value
-        selectedFolderForCover.value = null
-        if (galleryUri == null || target == null) return@rememberLauncherForActivityResult
-        val (folderUri, folderName) = target
+    fun applyPickedCoverUri(target: CoverTarget, sourceUri: Uri) {
         runCatching {
             val ts = System.currentTimeMillis()
             val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
-            val keyFragment = Integer.toHexString(folderUri.hashCode())
+            val keyFragment = Integer.toHexString(target.hashCode())
             val tmp = File(coversDir, "override_${keyFragment}_$ts.tmp")
             val finalFile = File(coversDir, "override_${keyFragment}_$ts.jpg")
-            context.contentResolver.openInputStream(galleryUri)?.use { inp ->
+            context.contentResolver.openInputStream(sourceUri)?.use { inp ->
                 tmp.outputStream().use { out -> inp.copyTo(out) }
-            } ?: error("contentResolver returned null InputStream for $galleryUri")
+            } ?: error("contentResolver returned null InputStream for $sourceUri")
             if (!tmp.renameTo(finalFile)) {
                 tmp.copyTo(finalFile, overwrite = true)
                 tmp.delete()
             }
             Uri.fromFile(finalFile).toString()
         }.onSuccess { storedUri ->
-            viewModel.setCoverOverrideForFolder(folderUri, folderName, storedUri)
+            when (target) {
+                is CoverTarget.Folder -> viewModel.setCoverOverrideForFolder(target.folderUri, target.displayName, storedUri)
+                is CoverTarget.Chapter -> viewModel.setCoverOverrideForChapter(target.chapterUri, target.displayName, storedUri)
+                is CoverTarget.Album -> viewModel.setCoverOverrideForAlbum(target.albumArtist, target.album, storedUri)
+            }
         }.onFailure { t ->
             Log.w("LibraryScreen", "cover override copy failed", t)
         }
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
+    val pickGalleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val target = coverTarget.value
+        coverTarget.value = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        applyPickedCoverUri(target, uri)
+    }
 
-    // PLY-10: collect the cold-launch resume event from VM and present the Snackbar.
-    // Single-fire is enforced inside LibraryViewModel; this side just renders.
-    LaunchedEffect(Unit) {
-        viewModel.resumeSnackbarEvent.collect {
-            val result = snackbarHostState.showSnackbar(
-                message = "Starting playback from where you left off",
-                actionLabel = "Start over",
-                duration = SnackbarDuration.Long,
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                viewModel.seekToChapterStart()
-            }
-        }
+    val pickFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val target = coverTarget.value
+        coverTarget.value = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        applyPickedCoverUri(target, uri)
     }
 
     Scaffold(
@@ -192,7 +196,6 @@ fun LibraryScreen(
                 )
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -281,12 +284,18 @@ fun LibraryScreen(
                     tree = tree,
                     onUp = { viewModel.navigateUp() },
                     onFolderClick = { node -> viewModel.navigateInto(node.folderUri) },
-                    onPickCover = { node ->
-                        selectedFolderForCover.value = node.folderUri to node.displayName
-                        pickImageLauncher.launch(
-                            PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageOnly
-                            )
+                    onPickFolderCover = { node ->
+                        coverTarget.value = CoverTarget.Folder(
+                            folderUri = node.folderUri,
+                            displayName = node.displayName,
+                            hasOverride = node.coverOverrideUri != null,
+                        )
+                    },
+                    onPickChapterCover = { node ->
+                        coverTarget.value = CoverTarget.Chapter(
+                            chapterUri = node.chapterUri,
+                            displayName = node.displayName,
+                            hasOverride = node.coverOverrideUri != null,
                         )
                     },
                     onPlayFolder = { node ->
@@ -310,9 +319,42 @@ fun LibraryScreen(
                     onAlbumClick = { album ->
                         onOpenItem("ALBUM", "${album.albumArtist}::${album.album}")
                     },
+                    onPickAlbumCover = { album ->
+                        coverTarget.value = CoverTarget.Album(
+                            albumArtist = album.albumArtist,
+                            album = album.album,
+                            displayName = album.album,
+                            hasOverride = album.coverOverrideUri != null,
+                        )
+                    },
                 )
             }
         }
+    }
+
+    val target = coverTarget.value
+    if (target != null) {
+        CoverPickerSheet(
+            targetLabel = target.displayName,
+            canRemove = target.hasOverride,
+            onPickGallery = {
+                pickGalleryLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onPickFile = {
+                pickFileLauncher.launch(arrayOf("image/*"))
+            },
+            onRemove = {
+                when (target) {
+                    is CoverTarget.Folder -> viewModel.setCoverOverrideForFolder(target.folderUri, target.displayName, null)
+                    is CoverTarget.Chapter -> viewModel.setCoverOverrideForChapter(target.chapterUri, target.displayName, null)
+                    is CoverTarget.Album -> viewModel.setCoverOverrideForAlbum(target.albumArtist, target.album, null)
+                }
+                coverTarget.value = null
+            },
+            onDismiss = { coverTarget.value = null },
+        )
     }
 }
 
@@ -356,7 +398,8 @@ private fun FoldersTabContent(
     tree: List<TreeNode>,
     onUp: () -> Unit,
     onFolderClick: (TreeNode.Folder) -> Unit,
-    onPickCover: (TreeNode.Folder) -> Unit,
+    onPickFolderCover: (TreeNode.Folder) -> Unit,
+    onPickChapterCover: (TreeNode.Chapter) -> Unit,
     onPlayFolder: (TreeNode.Folder) -> Unit,
     onChapterClick: (TreeNode.Chapter) -> Unit,
 ) {
@@ -401,12 +444,13 @@ private fun FoldersTabContent(
                         is TreeNode.Folder -> FolderRow(
                             node = node,
                             onClick = { onFolderClick(node) },
-                            onPickCover = { onPickCover(node) },
+                            onPickCover = { onPickFolderCover(node) },
                             onPlay = { onPlayFolder(node) },
                         )
                         is TreeNode.Chapter -> ChapterRow(
                             node = node,
                             onClick = { onChapterClick(node) },
+                            onPickCover = { onPickChapterCover(node) },
                         )
                     }
                 }
@@ -420,6 +464,7 @@ private fun AlbumsTabContent(
     albums: List<AlbumGroup>,
     viewMode: LibraryViewMode,
     onAlbumClick: (AlbumGroup) -> Unit,
+    onPickAlbumCover: (AlbumGroup) -> Unit,
 ) {
     if (albums.isEmpty()) {
         EmptyState(
@@ -433,13 +478,18 @@ private fun AlbumsTabContent(
         LibraryViewMode.GRID -> LibraryAlbumsGrid(
             albums = albums,
             onAlbumClick = onAlbumClick,
+            onPickAlbumCover = onPickAlbumCover,
         )
         LibraryViewMode.LIST -> LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(
                 items = albums,
                 key = { it.albumArtist + "::" + it.album },
             ) { album ->
-                AlbumRow(album = album, onClick = { onAlbumClick(album) })
+                AlbumRow(
+                    album = album,
+                    onClick = { onAlbumClick(album) },
+                    onPickCover = { onPickAlbumCover(album) },
+                )
             }
         }
     }
@@ -490,7 +540,7 @@ private fun FolderRow(
 }
 
 @Composable
-private fun AlbumRow(album: AlbumGroup, onClick: () -> Unit) {
+private fun AlbumRow(album: AlbumGroup, onClick: () -> Unit, onPickCover: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -499,7 +549,7 @@ private fun AlbumRow(album: AlbumGroup, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverArt(
-            coverOverrideUri = null,
+            coverOverrideUri = album.coverOverrideUri,
             coverPath = album.coverPath,
             paletteSeed = (album.albumArtist + "::" + album.album).hashCode(),
             fallbackInitial = album.album.firstOrNull()?.toString() ?: "?",
@@ -527,11 +577,16 @@ private fun AlbumRow(album: AlbumGroup, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        TextButton(onClick = onPickCover) { Text("Cover") }
     }
 }
 
 @Composable
-private fun ChapterRow(node: TreeNode.Chapter, onClick: () -> Unit) {
+private fun ChapterRow(
+    node: TreeNode.Chapter,
+    onClick: () -> Unit,
+    onPickCover: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -540,7 +595,7 @@ private fun ChapterRow(node: TreeNode.Chapter, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverArt(
-            coverOverrideUri = null,
+            coverOverrideUri = node.coverOverrideUri,
             coverPath = node.coverPath,
             paletteSeed = node.chapterUri.hashCode(),
             fallbackInitial = node.displayName.firstOrNull()?.toString() ?: "?",
@@ -548,7 +603,7 @@ private fun ChapterRow(node: TreeNode.Chapter, onClick: () -> Unit) {
             cornerRadius = 8.dp,
         )
         Spacer(Modifier.width(12.dp))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = node.displayName,
                 style = MaterialTheme.typography.bodyLarge,
@@ -564,5 +619,6 @@ private fun ChapterRow(node: TreeNode.Chapter, onClick: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        TextButton(onClick = onPickCover) { Text("Cover") }
     }
 }

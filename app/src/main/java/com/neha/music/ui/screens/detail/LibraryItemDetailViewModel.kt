@@ -186,6 +186,7 @@ class LibraryItemDetailViewModel @Inject constructor(
 
     fun resumeOrPlay(onStarted: () -> Unit) {
         val m = _mode.value as? Mode.LeafItem ?: return
+        val resumed = m.resumeChapterUri != null && m.resumePositionMs > 0L
         val (chapterUri, posMs) = if (m.resumeChapterUri != null) {
             m.resumeChapterUri to m.resumePositionMs
         } else {
@@ -199,6 +200,7 @@ class LibraryItemDetailViewModel @Inject constructor(
                 chapters = m.chapters,
                 chapterUri = chapterUri,
                 startPositionMs = posMs,
+                resumedFromProgress = resumed,
             )
             onStarted()
         }

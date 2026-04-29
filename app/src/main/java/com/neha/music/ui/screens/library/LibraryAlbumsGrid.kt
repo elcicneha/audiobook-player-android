@@ -20,6 +20,7 @@ import com.neha.music.library.AlbumGroup
 fun LibraryAlbumsGrid(
     albums: List<AlbumGroup>,
     onAlbumClick: (AlbumGroup) -> Unit,
+    onPickAlbumCover: (AlbumGroup) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
@@ -30,7 +31,11 @@ fun LibraryAlbumsGrid(
         modifier = modifier.fillMaxSize(),
     ) {
         items(items = albums, key = { it.albumArtist + "::" + it.album }) { album ->
-            AlbumGridCard(album = album, onClick = { onAlbumClick(album) })
+            AlbumGridCard(
+                album = album,
+                onClick = { onAlbumClick(album) },
+                onPickCover = { onPickAlbumCover(album) },
+            )
         }
     }
 }

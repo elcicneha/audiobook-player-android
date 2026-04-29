@@ -1,6 +1,7 @@
 package com.neha.music.ui.screens.library
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -8,20 +9,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.neha.music.library.AlbumGroup
 import com.neha.music.ui.components.CoverArt
 
-/**
- * Square cover + 2-line title + 1-line subtitle. Used inside [LibraryAlbumsGrid].
- */
 @Composable
 fun AlbumGridCard(
     album: AlbumGroup,
     onClick: () -> Unit,
+    onPickCover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -32,7 +33,7 @@ fun AlbumGridCard(
     ) {
         Column {
             CoverArt(
-                coverOverrideUri = null,
+                coverOverrideUri = album.coverOverrideUri,
                 coverPath = album.coverPath,
                 paletteSeed = (album.albumArtist + "::" + album.album).hashCode(),
                 fallbackInitial = album.album.firstOrNull()?.toString() ?: "?",
@@ -41,7 +42,7 @@ fun AlbumGridCard(
                     .aspectRatio(1f),
                 cornerRadius = 8.dp,
             )
-            Column(Modifier.padding(8.dp)) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Text(
                     text = album.album,
                     style = MaterialTheme.typography.bodyLarge,
@@ -49,13 +50,20 @@ fun AlbumGridCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = album.albumArtist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = album.albumArtist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = onPickCover,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) { Text("Cover", style = MaterialTheme.typography.labelSmall) }
+                }
             }
         }
     }
