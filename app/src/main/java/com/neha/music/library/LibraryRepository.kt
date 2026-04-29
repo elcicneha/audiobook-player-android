@@ -528,19 +528,9 @@ class LibraryRepository @Inject constructor(
                 .filter { !(it.sourceType == "FOLDER" && isRootFolder(it.sourceKey)) }
                 .take(limit)
         }
-            .distinctUntilChanged { a, b ->
-                a.size == b.size && a.zip(b).all { (x, y) ->
-                    x.id == y.id && x.lastPlayedAt == y.lastPlayedAt
-                }
-            }
-            // Re-emission on tick is allowed past the dedup above by piggybacking on the
-            // chosen comparator (id+lastPlayedAt) — it returns true on tick-only emissions,
-            // suppressing them. To get tick-driven refresh of the *progress* values, we
-            // do the per-item progress lookup downstream and short-circuit the
-            // distinctUntilChanged at the outer flow level instead:
-            .let { upstream ->
-                combine(upstream, tick) { items, _ -> items }
-            }
+            // No distinctUntilChanged here — any library_items table change (cover
+            // override on a synced sibling, lastPlayedAt bump, etc.) should re-project.
+            // The downstream conflate keeps the work bounded under rapid emissions.
             .map { items ->
                 items.mapNotNull { toRecentItemUi(it) }
                     .sortedByDescending { it.item.lastPlayedAt ?: 0L }
@@ -550,6 +540,7 @@ class LibraryRepository @Inject constructor(
                     // played item wins thanks to the preceding sort.
                     .distinctBy { it.resumeChapterUri }
             }
+            .conflate()
             .flowOn(Dispatchers.Default)
     }
 
@@ -602,7 +593,7 @@ class LibraryRepository @Inject constructor(
             bookPositionMs = bookPosition,
             bookDurationMs = bookDuration,
             coverPath = coverPath,
-            coverOverrideUri = item.coverOverrideUri,
+            coverOverrideUri = coverOverrideUriForLibraryItem(item),
             isCurrentlyPlaying = isCurrentlyPlaying,
         )
     }
