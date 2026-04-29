@@ -65,6 +65,10 @@ fun MusicNavHost() {
                     fadeIn() togetherWith slideOutOfContainer(
                         AnimatedContentTransitionScope.SlideDirection.Down,
                     )
+                } + NavDisplay.predictivePopTransitionSpec {
+                    fadeIn() togetherWith slideOutOfContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Down,
+                    )
                 },
             ) {
                 PlayerScreen(
