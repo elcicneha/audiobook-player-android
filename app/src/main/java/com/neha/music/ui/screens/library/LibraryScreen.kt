@@ -611,14 +611,21 @@ private fun ChapterRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val mins = node.durationMs / 60_000L
-            val secs = (node.durationMs / 1_000L) % 60L
             Text(
-                text = String.format("%d:%02d", mins, secs),
+                text = formatChapterDuration(node.durationMs),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         TextButton(onClick = onPickCover) { Text("Cover") }
     }
+}
+
+/** Matches the rest of the app: "Xh Ym" for ≥1h, "Ym" otherwise, "<1m" near zero. */
+private fun formatChapterDuration(ms: Long): String {
+    val totalMin = (ms / 60_000L).coerceAtLeast(0L)
+    if (totalMin == 0L) return "<1m"
+    val h = totalMin / 60L
+    val m = totalMin % 60L
+    return if (h > 0) "${h}h ${m}m" else "${m}m"
 }
