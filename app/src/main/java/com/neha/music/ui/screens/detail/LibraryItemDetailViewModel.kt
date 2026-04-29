@@ -51,7 +51,8 @@ class LibraryItemDetailViewModel @Inject constructor(
             val totalDurationMs: Long,
             val resumeChapterUri: String?,
             val resumePositionMs: Long,
-            val playedChapterUris: Set<String>,
+            val chapterProgressMs: Map<String, Long>,
+            val finishedChapterUris: Set<String>,
         ) : Mode
 
         data class ContainerFolder(
@@ -102,8 +103,15 @@ class LibraryItemDetailViewModel @Inject constructor(
             paletteSeed = seed,
         )
         val uris = chapters.map { it.uri }
-        val played: Set<String> =
-            progressDao.listForChapters(uris).map { it.chapterUri }.toSet()
+        val progressMap: Map<String, Long> = progressDao.listForChapters(uris)
+            .associate { it.chapterUri to it.positionMs }
+        val finished: Set<String> = chapters
+            .filter { c ->
+                val pos = progressMap[c.uri] ?: 0L
+                c.durationMs > 0L && pos >= (c.durationMs * 0.95).toLong()
+            }
+            .map { it.uri }
+            .toSet()
         val recent = progressDao.findMostRecentForChapters(uris)
         return Mode.LeafItem(
             libraryItemId = item.id,
@@ -116,7 +124,8 @@ class LibraryItemDetailViewModel @Inject constructor(
             totalDurationMs = chapters.sumOf { it.durationMs },
             resumeChapterUri = recent?.chapterUri,
             resumePositionMs = recent?.positionMs ?: 0L,
-            playedChapterUris = played,
+            chapterProgressMs = progressMap,
+            finishedChapterUris = finished,
         )
     }
 
@@ -138,8 +147,15 @@ class LibraryItemDetailViewModel @Inject constructor(
                 paletteSeed = seed,
             )
             val uris = direct.map { it.uri }
-            val played: Set<String> =
-                progressDao.listForChapters(uris).map { it.chapterUri }.toSet()
+            val progressMap: Map<String, Long> = progressDao.listForChapters(uris)
+                .associate { it.chapterUri to it.positionMs }
+            val finished: Set<String> = direct
+                .filter { c ->
+                    val pos = progressMap[c.uri] ?: 0L
+                    c.durationMs > 0L && pos >= (c.durationMs * 0.95).toLong()
+                }
+                .map { it.uri }
+                .toSet()
             val recent = progressDao.findMostRecentForChapters(uris)
             return Mode.LeafItem(
                 libraryItemId = item.id,
@@ -152,7 +168,8 @@ class LibraryItemDetailViewModel @Inject constructor(
                 totalDurationMs = direct.sumOf { it.durationMs },
                 resumeChapterUri = recent?.chapterUri,
                 resumePositionMs = recent?.positionMs ?: 0L,
-                playedChapterUris = played,
+                chapterProgressMs = progressMap,
+                finishedChapterUris = finished,
             )
         }
 

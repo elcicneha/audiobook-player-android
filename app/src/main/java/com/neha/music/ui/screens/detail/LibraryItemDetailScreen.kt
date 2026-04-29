@@ -101,7 +101,8 @@ fun LibraryItemDetailScreen(
                     ChapterRow(
                         title = c.displayName,
                         durationMs = c.durationMs,
-                        isPlayed = c.uri in m.playedChapterUris,
+                        progressMs = m.chapterProgressMs[c.uri] ?: 0L,
+                        isFinished = c.uri in m.finishedChapterUris,
                         isCurrentlyPlaying = c.uri == nowPlayingUri,
                         onClick = {
                             viewModel.playChapter(c.uri, onStarted = onPlaybackStarted)
@@ -142,7 +143,8 @@ fun LibraryItemDetailScreen(
                         is TreeNode.Chapter -> ChapterRow(
                             title = node.displayName,
                             durationMs = node.durationMs,
-                            isPlayed = false,
+                            progressMs = 0L,
+                            isFinished = false,
                             isCurrentlyPlaying = node.chapterUri == nowPlayingUri,
                             onClick = null,
                         )
