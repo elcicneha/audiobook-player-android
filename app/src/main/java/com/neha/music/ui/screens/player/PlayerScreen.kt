@@ -9,21 +9,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.List
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Replay30
-import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.Forward5
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Replay30
+import androidx.compose.material.icons.rounded.Replay5
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,7 +45,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -47,7 +53,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -79,7 +84,8 @@ fun PlayerScreen(
     val paletteSeed by viewModel.paletteSeed.collectAsStateWithLifecycle()
 
     val activeChapter = currentChapters.firstOrNull { it.uri == playbackState.activeChapterUri }
-    val scrollState = rememberScrollState()
+    val skipBackSeconds by viewModel.skipBackSeconds.collectAsStateWithLifecycle()
+    val skipForwardSeconds by viewModel.skipForwardSeconds.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         viewModel.resumeToast.collect {
@@ -105,7 +111,7 @@ fun PlayerScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = "Close player",
                         )
                     }
@@ -122,7 +128,6 @@ fun PlayerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(scrollState)
                 .padding(top = 8.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -137,12 +142,20 @@ fun PlayerScreen(
             PlayerMetadataBlock(
                 title = bookTitle.ifEmpty { "—" },
                 author = bookAuthorOpt ?: "—",
-                currentChapter = activeChapter?.displayName ?: "—",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.weight(1f))
+
+            ChapterTitleButton(
+                chapterName = activeChapter?.displayName ?: "—",
+                onClick = viewModel::onChapterSheetOpen,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            )
+            Spacer(Modifier.height(28.dp))
 
             ChapterScrubber(
                 positionMs = positionMs,
@@ -163,31 +176,33 @@ fun PlayerScreen(
                 },
                 onScrubFinished = viewModel::onScrubFinished,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(32.dp))
 
             TransportRow(
                 isPlaying = playbackState.isPlaying,
+                skipBackSeconds = skipBackSeconds,
+                skipForwardSeconds = skipForwardSeconds,
                 onPlayPause = viewModel::onPlayPause,
                 onSkipBack = viewModel::onSkipBack,
                 onSkipForward = viewModel::onSkipForward,
                 onPreviousChapter = viewModel::onPreviousChapter,
                 onNextChapter = viewModel::onNextChapter,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(32.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SpeedPill(
                     speed = playbackState.playbackSpeed,
                     onClick = viewModel::onSpeedPickerOpen,
                 )
-                ChaptersAffordance(onClick = viewModel::onChapterSheetOpen)
             }
+            Spacer(Modifier.height(16.dp))
         }
     }
 
@@ -243,7 +258,6 @@ private fun PlayerHeroCover(
 private fun PlayerMetadataBlock(
     title: String,
     author: String,
-    currentChapter: String,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
@@ -262,11 +276,36 @@ private fun PlayerMetadataBlock(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun ChapterTitleButton(
+    chapterName: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "Chapter: $chapterName, tap to open chapter list" }
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.List,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(10.dp))
         Text(
-            text = currentChapter,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = chapterName,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -304,36 +343,43 @@ private fun ChapterScrubber(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = formatChapterTime(positionMs),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { contentDescription = "Elapsed in chapter" },
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = "Elapsed in chapter" },
             )
             Text(
-                text = formatChapterTime((durationMs - positionMs).coerceAtLeast(0L)),
+                text = formatBookRemainingShort(wholeBookRemainingMs),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = "Remaining in book" },
+            )
+            Text(
+                text = "–" + formatChapterTime((durationMs - positionMs).coerceAtLeast(0L)),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { contentDescription = "Remaining in chapter" },
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = "Remaining in chapter" },
             )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = formatBookRemaining(wholeBookRemainingMs),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-        )
     }
 }
 
 @Composable
 private fun TransportRow(
     isPlaying: Boolean,
+    skipBackSeconds: Int,
+    skipForwardSeconds: Int,
     onPlayPause: () -> Unit,
     onSkipBack: () -> Unit,
     onSkipForward: () -> Unit,
@@ -348,7 +394,7 @@ private fun TransportRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ChapterSkipButton(forward = false, onClick = onPreviousChapter)
-        SkipSecondsButton(forward = false, onClick = onSkipBack)
+        SkipSecondsButton(forward = false, seconds = skipBackSeconds, onClick = onSkipBack)
         FilledIconButton(
             onClick = onPlayPause,
             modifier = Modifier.size(72.dp),
@@ -358,48 +404,63 @@ private fun TransportRow(
             ),
         ) {
             Icon(
-                imageVector = if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (isPlaying) "Pause" else "Play",
                 modifier = Modifier.size(36.dp),
             )
         }
-        SkipSecondsButton(forward = true, onClick = onSkipForward)
+        SkipSecondsButton(forward = true, seconds = skipForwardSeconds, onClick = onSkipForward)
         ChapterSkipButton(forward = true, onClick = onNextChapter)
     }
 }
 
 @Composable
-private fun SkipSecondsButton(forward: Boolean, onClick: () -> Unit) {
-    // Both directions are 30s. Replay30 is mirrored for forward.
+private fun SkipSecondsButton(forward: Boolean, seconds: Int, onClick: () -> Unit) {
+    val icon: ImageVector = if (forward) forwardIconForSeconds(seconds)
+    else replayIconForSeconds(seconds)
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(48.dp).semantics {
-            contentDescription = if (forward) "Skip forward 30 seconds" else "Skip back 30 seconds"
+        modifier = Modifier.size(64.dp).semantics {
+            contentDescription = if (forward) "Skip forward $seconds seconds"
+            else "Skip back $seconds seconds"
         },
     ) {
         Icon(
-            imageVector = Icons.Outlined.Replay30,
+            imageVector = icon,
             contentDescription = null,
-            modifier = Modifier
-                .size(28.dp)
-                .then(if (forward) Modifier.rotate(180f) else Modifier),
+            modifier = Modifier.size(44.dp),
             tint = MaterialTheme.colorScheme.onSurface,
         )
     }
+}
+
+// Material Icons does not ship Replay60/Forward60 — fall back to the 30s glyph
+// for the 60s preset; the seek action still uses the configured value, only the
+// number drawn on the icon is approximate.
+private fun replayIconForSeconds(seconds: Int): ImageVector = when (seconds) {
+    5 -> Icons.Rounded.Replay5
+    10 -> Icons.Rounded.Replay10
+    else -> Icons.Rounded.Replay30
+}
+
+private fun forwardIconForSeconds(seconds: Int): ImageVector = when (seconds) {
+    5 -> Icons.Rounded.Forward5
+    10 -> Icons.Rounded.Forward10
+    else -> Icons.Rounded.Forward30
 }
 
 @Composable
 private fun ChapterSkipButton(forward: Boolean, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(44.dp).semantics {
+        modifier = Modifier.size(64.dp).semantics {
             contentDescription = if (forward) "Next chapter" else "Previous chapter"
         },
     ) {
         Icon(
-            imageVector = if (forward) Icons.Outlined.SkipNext else Icons.Outlined.SkipPrevious,
+            imageVector = if (forward) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious,
             contentDescription = null,
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(44.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -412,7 +473,7 @@ private fun SpeedPill(speed: Float, onClick: () -> Unit) {
         label = { Text(formatSpeed(speed)) },
         leadingIcon = {
             Icon(
-                imageVector = Icons.Outlined.Speed,
+                imageVector = Icons.Rounded.Speed,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
             )
@@ -426,18 +487,3 @@ private fun SpeedPill(speed: Float, onClick: () -> Unit) {
     )
 }
 
-@Composable
-private fun ChaptersAffordance(onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.semantics { contentDescription = "Open chapter list" },
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.List,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text("Chapters")
-    }
-}

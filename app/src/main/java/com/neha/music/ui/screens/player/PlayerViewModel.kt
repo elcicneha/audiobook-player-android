@@ -50,12 +50,20 @@ class PlayerViewModel @Inject constructor(
 
     /** Live skip durations from UserPrefs. Eagerly collected so a Settings change
      *  reaches the next button press without waiting for a re-collect. */
-    private val skipBackMs: StateFlow<Long> = userPrefsRepository.flow
-        .map { it.skipBackSeconds * 1000L }
+    val skipBackSeconds: StateFlow<Int> = userPrefsRepository.flow
+        .map { it.skipBackSeconds }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 30)
+
+    val skipForwardSeconds: StateFlow<Int> = userPrefsRepository.flow
+        .map { it.skipForwardSeconds }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 30)
+
+    private val skipBackMs: StateFlow<Long> = skipBackSeconds
+        .map { it * 1000L }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 30_000L)
 
-    private val skipForwardMs: StateFlow<Long> = userPrefsRepository.flow
-        .map { it.skipForwardSeconds * 1000L }
+    private val skipForwardMs: StateFlow<Long> = skipForwardSeconds
+        .map { it * 1000L }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 30_000L)
 
     /**

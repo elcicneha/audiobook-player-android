@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -102,8 +102,8 @@ fun ContinueListeningCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (item.isCurrentlyPlaying) Icons.Filled.GraphicEq
-                            else Icons.Filled.PlayArrow,
+                        imageVector = if (item.isCurrentlyPlaying) Icons.Rounded.GraphicEq
+                            else Icons.Rounded.PlayArrow,
                         contentDescription = if (item.isCurrentlyPlaying) "Now playing"
                             else "Resume ${item.item.title}",
                         tint = MaterialTheme.colorScheme.onPrimary,

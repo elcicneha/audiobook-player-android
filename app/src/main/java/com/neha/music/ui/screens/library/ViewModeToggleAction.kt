@@ -1,8 +1,8 @@
 package com.neha.music.ui.screens.library
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -21,8 +21,8 @@ fun ViewModeToggleAction(
     onToggle: () -> Unit,
 ) {
     val (icon, contentDescription) = when (viewMode) {
-        LibraryViewMode.GRID -> Icons.AutoMirrored.Outlined.ViewList to "Switch to list"
-        LibraryViewMode.LIST -> Icons.Outlined.GridView to "Switch to grid"
+        LibraryViewMode.GRID -> Icons.AutoMirrored.Rounded.ViewList to "Switch to list"
+        LibraryViewMode.LIST -> Icons.Rounded.GridView to "Switch to grid"
     }
     IconButton(onClick = onToggle) {
         Icon(imageVector = icon, contentDescription = contentDescription)

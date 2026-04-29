@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,18 +63,18 @@ fun CoverPickerSheet(
                 }
             }
             CoverPickerOption(
-                icon = Icons.Outlined.PhotoLibrary,
+                icon = Icons.Rounded.PhotoLibrary,
                 label = "Pick from gallery",
                 onClick = onPickGallery,
             )
             CoverPickerOption(
-                icon = Icons.Outlined.FolderOpen,
+                icon = Icons.Rounded.FolderOpen,
                 label = "Browse files",
                 onClick = onPickFile,
             )
             if (canRemove) {
                 CoverPickerOption(
-                    icon = Icons.Outlined.Delete,
+                    icon = Icons.Rounded.Delete,
                     label = "Remove cover",
                     onClick = onRemove,
                     destructive = true,

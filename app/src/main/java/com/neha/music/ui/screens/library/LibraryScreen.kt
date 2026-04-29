@@ -22,10 +22,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -178,7 +178,7 @@ fun LibraryScreen(
                     // Library, and even when no library folder has been picked yet.
                     IconButton(onClick = onOpenSettings) {
                         Icon(
-                            imageVector = Icons.Outlined.Settings,
+                            imageVector = Icons.Rounded.Settings,
                             contentDescription = "Settings",
                         )
                     }
@@ -200,13 +200,13 @@ fun LibraryScreen(
                     NavigationBarItem(
                         selected = mainSection == MainSection.HOME,
                         onClick = { viewModel.selectMainSection(MainSection.HOME) },
-                        icon = { Icon(Icons.Outlined.Home, contentDescription = null) },
+                        icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
                         label = { Text("Home") },
                     )
                     NavigationBarItem(
                         selected = mainSection == MainSection.LIBRARY,
                         onClick = { viewModel.selectMainSection(MainSection.LIBRARY) },
-                        icon = { Icon(Icons.Outlined.LibraryMusic, contentDescription = null) },
+                        icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null) },
                         label = { Text("Library") },
                     )
                 }
@@ -220,7 +220,7 @@ fun LibraryScreen(
         ) {
             if (rootTreeUri == null) {
                 EmptyState(
-                    icon = Icons.Outlined.FolderOpen,
+                    icon = Icons.Rounded.FolderOpen,
                     heading = "No library yet",
                     body = "Pick the folder where your audiobooks live to get started.",
                     ctaLabel = "Pick library folder",
@@ -235,7 +235,7 @@ fun LibraryScreen(
             // or broken). Just a re-pick CTA, since nothing else is actionable.
             if (permissionRevoked) {
                 EmptyState(
-                    icon = Icons.Outlined.FolderOpen,
+                    icon = Icons.Rounded.FolderOpen,
                     heading = "Library folder is unavailable",
                     body = "The app can't read the folder you picked. Re-pick to restore your library.",
                     ctaLabel = "Re-pick library folder",
@@ -390,7 +390,7 @@ private fun HomeContent(
 ) {
     if (recentItems.isEmpty()) {
         EmptyState(
-            icon = Icons.Outlined.LibraryMusic,
+            icon = Icons.Rounded.LibraryMusic,
             heading = "Nothing to resume yet",
             body = "Start a book from your library and it'll appear here.",
             ctaLabel = "Open Library",
@@ -445,7 +445,7 @@ private fun FoldersTabContent(
 
         if (tree.isEmpty()) {
             EmptyState(
-                icon = Icons.Outlined.FolderOpen,
+                icon = Icons.Rounded.FolderOpen,
                 heading = "Nothing here",
                 body = "This folder has no audio files or sub-folders.",
             )
@@ -488,7 +488,7 @@ private fun AlbumsTabContent(
 ) {
     if (albums.isEmpty()) {
         EmptyState(
-            icon = Icons.Outlined.LibraryMusic,
+            icon = Icons.Rounded.LibraryMusic,
             heading = "No albums yet",
             body = "Files need an ALBUM tag to appear here. Folder view shows everything.",
         )

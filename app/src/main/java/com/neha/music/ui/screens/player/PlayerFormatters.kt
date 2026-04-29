@@ -30,6 +30,19 @@ internal fun formatBookRemaining(ms: Long): String {
 }
 
 /**
+ * Short whole-book-remaining label for the player scrubber row, where space is tight
+ * and the "in book" suffix would crowd the elapsed/remaining columns. Returns
+ * "Hh Mm left", "Mm left", or "<1m left".
+ */
+internal fun formatBookRemainingShort(ms: Long): String {
+    val totalMin = (ms / 60_000L).coerceAtLeast(0L)
+    if (totalMin == 0L) return "<1m left"
+    val h = totalMin / 60L
+    val m = totalMin % 60L
+    return if (h > 0) "%dh %dm left".format(h, m) else "%dm left".format(m)
+}
+
+/**
  * Formats a playback speed multiplier for display. Uses the multiplication sign U+00D7
  * (`×`), NOT ASCII `x`. Trailing zeros are trimmed past one decimal place — `1.0×` stays,
  * `1.25×` stays, `1.50×` becomes `1.5×`.

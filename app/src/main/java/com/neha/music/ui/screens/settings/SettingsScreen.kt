@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.FastForward
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -76,7 +76,7 @@ fun SettingsScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
                         )
                     }
@@ -100,14 +100,14 @@ fun SettingsScreen(
             SkipDurationRow(
                 label = "Skip back",
                 supportingLabel = "${prefs.skipBackSeconds}s",
-                leadingIcon = Icons.Outlined.Replay,
+                leadingIcon = Icons.Rounded.Replay,
                 seconds = prefs.skipBackSeconds,
                 onSecondsChange = viewModel::setSkipBackSeconds,
             )
             SkipDurationRow(
                 label = "Skip forward",
                 supportingLabel = "${prefs.skipForwardSeconds}s",
-                leadingIcon = Icons.Outlined.FastForward,
+                leadingIcon = Icons.Rounded.FastForward,
                 seconds = prefs.skipForwardSeconds,
                 onSecondsChange = viewModel::setSkipForwardSeconds,
             )
@@ -126,7 +126,7 @@ fun SettingsScreen(
                 modifier = Modifier.clickable(enabled = !isScanning) {
                     treeLauncher.launch(null)
                 },
-                leadingContent = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
+                leadingContent = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
                 headlineContent = { Text("Change library folder") },
                 supportingContent = {
                     Text(
