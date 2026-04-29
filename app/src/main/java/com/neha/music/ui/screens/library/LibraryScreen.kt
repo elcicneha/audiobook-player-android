@@ -25,9 +25,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -73,6 +75,7 @@ private sealed interface CoverTarget {
 fun LibraryScreen(
     onOpenItem: (sourceType: String, sourceKey: String) -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenSettings: () -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -169,6 +172,14 @@ fun LibraryScreen(
                     )
                 },
                 actions = {
+                    // Gear is unconditional — Settings is reachable from both Home and
+                    // Library, and even when no library folder has been picked yet.
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Settings",
+                        )
+                    }
                     if (rootTreeUri != null &&
                         mainSection == MainSection.LIBRARY &&
                         tab == LibraryTab.ALBUMS) {

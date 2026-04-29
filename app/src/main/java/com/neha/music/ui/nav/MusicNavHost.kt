@@ -11,6 +11,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.neha.music.ui.screens.detail.LibraryItemDetailScreen
 import com.neha.music.ui.screens.library.LibraryScreen
 import com.neha.music.ui.screens.player.PlayerScreen
+import com.neha.music.ui.screens.settings.SettingsScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,6 +37,7 @@ fun MusicNavHost() {
                         backStack.add(Routes.LibraryItemDetail(sourceType, sourceKey))
                     },
                     onOpenPlayer = { backStack.add(Routes.Player) },
+                    onOpenSettings = { backStack.add(Routes.Settings) },
                 )
             }
             entry<Routes.LibraryItemDetail> { key ->
@@ -52,6 +54,11 @@ fun MusicNavHost() {
             entry(Routes.Player) {
                 PlayerScreen(
                     onBack = { backStack.removeAt(backStack.lastIndex) }
+                )
+            }
+            entry(Routes.Settings) {
+                SettingsScreen(
+                    onBack = { backStack.removeAt(backStack.lastIndex) },
                 )
             }
         }
