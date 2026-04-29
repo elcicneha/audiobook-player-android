@@ -45,7 +45,7 @@ interface ChapterDao {
         WHERE COALESCE(NULLIF(c.album, ''), f.displayName) IS NOT NULL
         GROUP BY COALESCE(NULLIF(c.albumArtist, ''), NULLIF(c.artist, ''), 'Unknown'),
                  COALESCE(NULLIF(c.album, ''), f.displayName)
-        ORDER BY albumArtist COLLATE NOCASE, album COLLATE NOCASE
+        ORDER BY album COLLATE NOCASE, albumArtist COLLATE NOCASE
         """
     )
     fun observeAlbums(): Flow<List<AlbumRow>>
