@@ -9,6 +9,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -16,21 +18,25 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 
 /**
  * Settings screen scaffold for Phase 06.
  *
- * This plan (06-01) ships the route, top bar with back arrow, three section
- * headers (Playback / Library / About), and an About row. Plans 06-02 and
- * 06-03 insert their rows at the marked TODO comments.
+ * Plan 06-01 shipped the route, top bar with back arrow, three section headers
+ * (Playback / Library / About), and an About row. Plan 06-02 wires the two
+ * skip-duration rows under Playback. Plan 06-03 will wire the change-folder row.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,7 +44,6 @@ fun SettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
-    @Suppress("UNUSED_VARIABLE")
     val prefs by viewModel.prefs.collectAsState()
 
     Scaffold(
@@ -69,7 +74,20 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            // PLAN 06-02 wires skip rows here (skip-back row + skip-forward row).
+            SkipDurationRow(
+                label = "Skip back",
+                supportingLabel = "${prefs.skipBackSeconds}s",
+                leadingIcon = Icons.Outlined.Replay,
+                seconds = prefs.skipBackSeconds,
+                onSecondsChange = viewModel::setSkipBackSeconds,
+            )
+            SkipDurationRow(
+                label = "Skip forward",
+                supportingLabel = "${prefs.skipForwardSeconds}s",
+                leadingIcon = Icons.Outlined.FastForward,
+                seconds = prefs.skipForwardSeconds,
+                onSecondsChange = viewModel::setSkipForwardSeconds,
+            )
             Spacer(Modifier.height(4.dp))
 
             HorizontalDivider()
@@ -99,4 +117,31 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+@Composable
+private fun SkipDurationRow(
+    label: String,
+    supportingLabel: String,
+    leadingIcon: ImageVector,
+    seconds: Int,
+    onSecondsChange: (Int) -> Unit,
+) {
+    val options = listOf(10, 30, 60)
+    ListItem(
+        leadingContent = { Icon(leadingIcon, contentDescription = null) },
+        headlineContent = { Text(label) },
+        supportingContent = { Text(supportingLabel) },
+        trailingContent = {
+            SingleChoiceSegmentedButtonRow {
+                options.forEachIndexed { i, s ->
+                    SegmentedButton(
+                        selected = s == seconds,
+                        onClick = { onSecondsChange(s) },
+                        shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                    ) { Text("${s}s") }
+                }
+            }
+        },
+    )
 }
