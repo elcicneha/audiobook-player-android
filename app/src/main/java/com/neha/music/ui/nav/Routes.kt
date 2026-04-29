@@ -5,6 +5,7 @@ import androidx.navigation3.runtime.NavKey
 sealed interface Routes : NavKey {
     data object Library : Routes
     data object Player : Routes
+    data object Settings : Routes
 
     /**
      * DetailScreen entry — Spotify-style content view for any LibraryItem.
