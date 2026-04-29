@@ -1,5 +1,8 @@
 package com.neha.music.ui.screens.player
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,9 +16,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Forward10
@@ -53,15 +58,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.neha.music.ui.components.CoverArt
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -308,13 +321,106 @@ private fun ChapterTitleButton(
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(10.dp))
-        Text(
+        ScrollingChapterText(
             text = chapterName,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
+    }
+}
+
+@Composable
+private fun ScrollingChapterText(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val style = MaterialTheme.typography.titleMedium
+    val color = MaterialTheme.colorScheme.onSurface
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val fadeWidth = 16.dp
+
+    val naturalWidthPx = remember(text, style) {
+        measurer.measure(text = text, style = style, softWrap = false).size.width.toFloat()
+    }
+
+    val gapWidth = 48.dp
+
+    BoxWithConstraints(modifier) {
+        val maxPx = constraints.maxWidth.toFloat()
+        val containerPx = naturalWidthPx.coerceAtMost(maxPx)
+        val containerDp = with(density) { containerPx.toDp() }
+        val overflow = naturalWidthPx > maxPx + 0.5f
+        val gapPx = with(density) { gapWidth.toPx() }
+        val cyclePx = naturalWidthPx + gapPx
+
+        val anim = remember { Animatable(0f) }
+        LaunchedEffect(text, overflow, cyclePx) {
+            anim.snapTo(0f)
+            if (!overflow) return@LaunchedEffect
+            val pxPerSecond = with(density) { 30.dp.toPx() }
+            while (true) {
+                delay(2500L)
+                val durationMs = ((cyclePx / pxPerSecond) * 1000f)
+                    .toInt().coerceAtLeast(2000)
+                anim.animateTo(cyclePx, tween(durationMs, easing = LinearEasing))
+                anim.snapTo(0f)
+            }
+        }
+
+        val showLeft = overflow && anim.value > 0.5f
+        val showRight = overflow
+        val fadePx = with(density) { fadeWidth.toPx() }
+
+        Box(
+            Modifier
+                .width(containerDp)
+                .clipToBounds()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    if (showLeft || showRight) {
+                        val w = size.width
+                        val f = fadePx.coerceAtMost(w / 2f)
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colorStops = arrayOf(
+                                    0f to (if (showLeft) Color.Transparent else Color.Black),
+                                    (f / w) to Color.Black,
+                                    (1f - f / w) to Color.Black,
+                                    1f to (if (showRight) Color.Transparent else Color.Black),
+                                ),
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                },
+        ) {
+            Row(
+                modifier = Modifier
+                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
+                    .graphicsLayer { translationX = -anim.value },
+            ) {
+                Text(
+                    text = text,
+                    style = style,
+                    color = color,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Visible,
+                )
+                if (overflow) {
+                    Spacer(Modifier.width(gapWidth))
+                    Text(
+                        text = text,
+                        style = style,
+                        color = color,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Visible,
+                    )
+                }
+            }
+        }
     }
 }
 
