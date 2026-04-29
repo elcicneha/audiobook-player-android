@@ -93,7 +93,7 @@ Single Gradle module `:app`, package root `com.neha.music`. Entry points:
 | `prefs/` | `UserPrefs` (skip durations, lastBookId, rootTreeUri, libraryViewMode, folderPathStack), `UserPrefsRepository` (DataStore-backed Flow), `UserPrefsKeys`. |
 | `di/` | Hilt modules: `DatabaseModule`, `PlayerModule`, `PlaybackControllerModule`, `LibraryModule`, `PrefsModule`, `DispatcherModule` (defines `@IoDispatcher` + `@MainDispatcher` qualifiers). |
 | `ui/nav/` | `Routes` (sealed `NavKey`: `Library`, `Player`, `Settings`, `LibraryItemDetail(sourceType, sourceKey)`), `MusicNavHost` (Navigation3 `NavDisplay` with both `rememberSaveableStateHolderNavEntryDecorator` AND `rememberViewModelStoreNavEntryDecorator` — the latter is mandatory so stacked `LibraryItemDetail` entries don't share VM state). The `Routes.Player` entry carries `NavDisplay.transitionSpec` / `popTransitionSpec` metadata so the full player slides up from the bottom on push and slides back down on pop. |
-| `ui/screens/library/` | `LibraryScreen` + `LibraryViewModel`, grid/list cards, Continue Listening rail, view-mode toggle. |
+| `ui/screens/library/` | `LibraryScreen` + `LibraryViewModel`, grid/list cards, view-mode toggle. Home tab renders the Continue Listening rail vertically centered between the top app bar and the mini-player; the full Player is reached via the persistent mini-player tap, not via a Home CTA. |
 | `ui/screens/detail/` | `LibraryItemDetailScreen` + VM, `DetailHeader`, `ChapterRow`. |
 | `ui/screens/player/` | `PlayerScreen` + VM, `ChapterBottomSheet`, `SpeedPickerBottomSheet`, `PlayerFormatters`. |
 | `ui/screens/settings/` | `SettingsScreen` + VM (skip durations, library folder swap, etc.). |

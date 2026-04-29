@@ -254,7 +254,6 @@ fun LibraryScreen(
                     onCardRemove = { item ->
                         viewModel.removeFromContinueListening(item)
                     },
-                    onOpenPlayer = onOpenPlayer,
                     onBrowseLibrary = { viewModel.selectMainSection(MainSection.LIBRARY) },
                 )
                 return@Column
@@ -387,31 +386,28 @@ private fun HomeContent(
     recentItems: List<com.neha.music.library.RecentItemUi>,
     onCardClick: (com.neha.music.library.RecentItemUi) -> Unit,
     onCardRemove: (com.neha.music.library.RecentItemUi) -> Unit,
-    onOpenPlayer: () -> Unit,
     onBrowseLibrary: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (recentItems.isEmpty()) {
-            EmptyState(
-                icon = Icons.Outlined.LibraryMusic,
-                heading = "Nothing to resume yet",
-                body = "Start a book from your library and it'll appear here.",
-                ctaLabel = "Open Library",
-                onCta = onBrowseLibrary,
-                modifier = Modifier.fillMaxSize(),
-            )
-            return
-        }
-        Spacer(Modifier.height(8.dp))
+    if (recentItems.isEmpty()) {
+        EmptyState(
+            icon = Icons.Outlined.LibraryMusic,
+            heading = "Nothing to resume yet",
+            body = "Start a book from your library and it'll appear here.",
+            ctaLabel = "Open Library",
+            onCta = onBrowseLibrary,
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
         ContinueListeningRail(
             items = recentItems,
             onCardClick = onCardClick,
             onCardRemove = onCardRemove,
         )
-        Spacer(Modifier.height(16.dp))
-        Row(modifier = Modifier.padding(horizontal = 16.dp)) {
-            TextButton(onClick = onOpenPlayer) { Text("Open Player") }
-        }
     }
 }
 
