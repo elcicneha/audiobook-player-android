@@ -43,6 +43,7 @@ class PlaybackController @Inject constructor(
     @ApplicationContext private val context: Context,
     @MainDispatcher private val mainDispatcher: CoroutineDispatcher,
     private val libraryItemDao: LibraryItemDao,
+    private val userPrefsRepository: com.neha.music.prefs.UserPrefsRepository,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
@@ -138,6 +139,9 @@ class PlaybackController @Inject constructor(
         //    Done BEFORE play() so even if play() throws or the user backs out, the row
         //    reflects user intent.
         libraryItemDao.touchLastPlayed(libraryItemId, System.currentTimeMillis())
+
+        // PLY-10: persist last-opened book so cold-launch auto-load has a target.
+        userPrefsRepository.setLastBookId(libraryItemId)
 
         // 3. Cache active chapter URI list so PlaybackState.activeChapterUri tracks the
         //    currently-playing chapter (used by DetailScreen leading-bar pulse).
