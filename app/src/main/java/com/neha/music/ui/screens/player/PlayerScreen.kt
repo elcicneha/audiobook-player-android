@@ -145,7 +145,6 @@ fun PlayerScreen(
                 .padding(top = 8.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val hasRealCover = coverOverrideUri != null || coverPath != null
             PlayerHeroCover(
                 coverOverrideUri = coverOverrideUri,
                 coverPath = coverPath,
@@ -153,17 +152,6 @@ fun PlayerScreen(
                 title = bookTitle.stripAudioExtension().ifEmpty { "—" },
                 author = bookAuthorOpt,
             )
-            Spacer(Modifier.height(16.dp))
-
-            if (hasRealCover) {
-                PlayerMetadataBlock(
-                    title = bookTitle.stripAudioExtension().ifEmpty { "—" },
-                    author = bookAuthorOpt ?: "—",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                )
-            }
             Spacer(Modifier.weight(1f))
 
             ChapterTitleButton(
@@ -271,31 +259,6 @@ private fun PlayerHeroCover(
                 cornerRadius = 12.dp,
             )
         }
-    }
-}
-
-@Composable
-private fun PlayerMetadataBlock(
-    title: String,
-    author: String,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = author,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
