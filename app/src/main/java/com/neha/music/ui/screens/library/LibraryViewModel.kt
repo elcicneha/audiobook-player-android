@@ -154,7 +154,8 @@ class LibraryViewModel @Inject constructor(
                 displayAuthor = null,
                 paletteSeed = folderUri.hashCode(),
             )
-            repository.setCoverOverride(item.id, overrideUri)
+            if (overrideUri == null) repository.clearCoverOverrideAndSyncedRelatives(item)
+            else repository.setCoverOverride(item.id, overrideUri)
         }
     }
 
@@ -167,7 +168,8 @@ class LibraryViewModel @Inject constructor(
                 displayAuthor = null,
                 paletteSeed = chapterUri.hashCode(),
             )
-            repository.setCoverOverride(item.id, overrideUri)
+            if (overrideUri == null) repository.clearCoverOverrideAndSyncedRelatives(item)
+            else repository.setCoverOverride(item.id, overrideUri)
         }
     }
 
@@ -184,7 +186,8 @@ class LibraryViewModel @Inject constructor(
                 displayAuthor = albumArtist.takeIf { it.isNotBlank() },
                 paletteSeed = (albumArtist + "::" + album).hashCode(),
             )
-            repository.setCoverOverride(item.id, overrideUri)
+            if (overrideUri == null) repository.clearCoverOverrideAndSyncedRelatives(item)
+            else repository.setCoverOverride(item.id, overrideUri)
         }
     }
 

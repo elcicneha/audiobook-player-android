@@ -143,14 +143,23 @@ class LibraryRepository @Inject constructor(
             // its chapters and project the override onto each of those folders. A folder
             // with multiple albums simply takes the first one's override (per spec).
             val albumOverrides = items.filter { it.sourceType == "ALBUM" && it.coverOverrideUri != null }
-            val folderOverrideFromAlbum = HashMap<String, String>()
+            // Project ALBUM overrides onto the parent folders AND onto each constituent
+            // chapter's URI; project CHAPTER overrides onto their own parent folder.
+            // First match wins ("if coming from multiple folders, take any one").
+            val folderOverrideFromOther = HashMap<String, String>()
+            val chapterOverrideFromAlbum = HashMap<String, String>()
             for (album in albumOverrides) {
                 val parts = album.sourceKey.split("::", limit = 2)
                 if (parts.size != 2) continue
                 val albumChapters = chapterDao.listAlbumChapters(parts[0], parts[1])
                 for (ch in albumChapters) {
-                    folderOverrideFromAlbum.putIfAbsent(ch.parentFolderUri, album.coverOverrideUri!!)
+                    folderOverrideFromOther.putIfAbsent(ch.parentFolderUri, album.coverOverrideUri!!)
+                    chapterOverrideFromAlbum.putIfAbsent(ch.uri, album.coverOverrideUri!!)
                 }
+            }
+            for ((chapterUri, override) in chapterOverrideByKey) {
+                val ch = chapterDao.getByUri(chapterUri) ?: continue
+                folderOverrideFromOther.putIfAbsent(ch.parentFolderUri, override)
             }
 
             val folderNodes = folders.map { f ->
@@ -162,7 +171,7 @@ class LibraryRepository @Inject constructor(
                     displayName = f.displayName,
                     hasDirectAudio = f.hasDirectAudio,
                     coverOverrideUri = folderOverrideByKey[f.folderUri]
-                        ?: folderOverrideFromAlbum[f.folderUri],
+                        ?: folderOverrideFromOther[f.folderUri],
                     coverPath = embeddedCover,
                 )
             }
@@ -172,7 +181,8 @@ class LibraryRepository @Inject constructor(
                     displayName = c.displayName,
                     durationMs = c.durationMs,
                     coverOverrideUri = chapterOverrideByKey[c.uri]
-                        ?: folderOverrideByKey[c.parentFolderUri],
+                        ?: folderOverrideByKey[c.parentFolderUri]
+                        ?: chapterOverrideFromAlbum[c.uri],
                     coverPath = existingCoverPath(c.uri),
                 )
             }
@@ -225,7 +235,10 @@ class LibraryRepository @Inject constructor(
             val folderOverride = items
                 .filter { it.sourceType == "FOLDER" && it.coverOverrideUri != null }
                 .associate { it.sourceKey to it.coverOverrideUri!! }
-            rows.map { toAlbumGroup(it, albumOverride, folderOverride) }
+            val chapterOverride = items
+                .filter { it.sourceType == "CHAPTER" && it.coverOverrideUri != null }
+                .associate { it.sourceKey to it.coverOverrideUri!! }
+            rows.map { toAlbumGroup(it, albumOverride, folderOverride, chapterOverride) }
         }
             .distinctUntilChanged()
             .conflate()
@@ -276,29 +289,39 @@ class LibraryRepository @Inject constructor(
         if (item.coverOverrideUri != null) return item.coverOverrideUri
         return when (item.sourceType) {
             "FOLDER" -> {
-                val albumOverride = libraryItemDao.observeAll()
-                    .firstOrNull()
-                    ?.firstOrNull { o ->
-                        o.sourceType == "ALBUM" && o.coverOverrideUri != null && run {
-                            val parts = o.sourceKey.split("::", limit = 2)
-                            if (parts.size != 2) return@run false
-                            val all = chapterDao.listAlbumChapters(parts[0], parts[1])
-                            all.any { it.parentFolderUri == item.sourceKey }
-                        }
+                // Any chapter in this folder with its own override?
+                val chapters = chapterDao.listDirectChapters(item.sourceKey)
+                for (ch in chapters) {
+                    val o = libraryItemDao.findBySource("CHAPTER", ch.uri)?.coverOverrideUri
+                    if (o != null) return o
+                }
+                // Any album whose chapters live in this folder?
+                val all = libraryItemDao.observeAll().firstOrNull().orEmpty()
+                for (o in all) {
+                    if (o.sourceType != "ALBUM" || o.coverOverrideUri == null) continue
+                    val parts = o.sourceKey.split("::", limit = 2)
+                    if (parts.size != 2) continue
+                    val albumChapters = chapterDao.listAlbumChapters(parts[0], parts[1])
+                    if (albumChapters.any { it.parentFolderUri == item.sourceKey }) {
+                        return o.coverOverrideUri
                     }
-                albumOverride?.coverOverrideUri
+                }
+                null
             }
             "ALBUM" -> {
                 val parts = item.sourceKey.split("::", limit = 2)
                 if (parts.size != 2) return null
                 val all = chapterDao.listAlbumChapters(parts[0], parts[1])
+                for (ch in all) {
+                    val o = libraryItemDao.findBySource("CHAPTER", ch.uri)?.coverOverrideUri
+                    if (o != null) return o
+                }
                 val folderUris = all.map { it.parentFolderUri }.distinct()
-                var found: String? = null
                 for (uri in folderUris) {
                     val o = libraryItemDao.findBySource("FOLDER", uri)?.coverOverrideUri
-                    if (o != null) { found = o; break }
+                    if (o != null) return o
                 }
-                found
+                null
             }
             "CHAPTER" -> {
                 val ch = chapterDao.getByUri(item.sourceKey) ?: return null
@@ -312,6 +335,7 @@ class LibraryRepository @Inject constructor(
         r: AlbumRow,
         albumOverrideByKey: Map<String, String>,
         folderOverrideByKey: Map<String, String>,
+        chapterOverrideByKey: Map<String, String>,
     ): AlbumGroup {
         val albumKey = "${r.albumArtist}::${r.album}"
         val parent = chapterDao.getByUri(r.coverChapterUri)?.parentFolderUri
@@ -323,12 +347,12 @@ class LibraryRepository @Inject constructor(
                     .map { existingCoverPath(it.uri) }
                     .firstOrNull { it != null }
             }
-        // Folder ↔ album sync: if the album has no override but any chapter's parent
-        // folder does, use the folder override.
+        // Cross-entity sync: if the album has no own override, fall back to any of its
+        // chapters' overrides, then any of its parent folders' overrides.
         val albumOverride = albumOverrideByKey[albumKey] ?: run {
             val all = chapterDao.listAlbumChapters(r.albumArtist, r.album)
             all.asSequence()
-                .mapNotNull { folderOverrideByKey[it.parentFolderUri] }
+                .mapNotNull { chapterOverrideByKey[it.uri] ?: folderOverrideByKey[it.parentFolderUri] }
                 .firstOrNull()
         }
         return AlbumGroup(
@@ -391,6 +415,59 @@ class LibraryRepository @Inject constructor(
 
     suspend fun setCoverOverride(libraryItemId: Long, uri: String?) {
         libraryItemDao.setCoverOverride(libraryItemId, uri)
+    }
+
+    /**
+     * Remove the cover override on [item] AND on every related entity that the
+     * folder ↔ album ↔ chapter sync would otherwise pick up. Called when the user
+     * picks "Remove cover" from any of the three views — without the cascade, the
+     * UI would still show the override surfaced from a sibling LibraryItem.
+     */
+    suspend fun clearCoverOverrideAndSyncedRelatives(item: LibraryItemEntity) {
+        libraryItemDao.setCoverOverride(item.id, null)
+        when (item.sourceType) {
+            "FOLDER" -> {
+                val chapters = chapterDao.listDirectChapters(item.sourceKey)
+                for (ch in chapters) {
+                    libraryItemDao.findBySource("CHAPTER", ch.uri)
+                        ?.let { libraryItemDao.setCoverOverride(it.id, null) }
+                }
+                val albums = libraryItemDao.observeAll().firstOrNull().orEmpty()
+                for (a in albums) {
+                    if (a.sourceType != "ALBUM" || a.coverOverrideUri == null) continue
+                    val parts = a.sourceKey.split("::", limit = 2)
+                    if (parts.size != 2) continue
+                    val albumChapters = chapterDao.listAlbumChapters(parts[0], parts[1])
+                    if (albumChapters.any { it.parentFolderUri == item.sourceKey }) {
+                        libraryItemDao.setCoverOverride(a.id, null)
+                    }
+                }
+            }
+            "ALBUM" -> {
+                val parts = item.sourceKey.split("::", limit = 2)
+                if (parts.size != 2) return
+                val all = chapterDao.listAlbumChapters(parts[0], parts[1])
+                for (ch in all) {
+                    libraryItemDao.findBySource("CHAPTER", ch.uri)
+                        ?.let { libraryItemDao.setCoverOverride(it.id, null) }
+                }
+                for (folderUri in all.map { it.parentFolderUri }.distinct()) {
+                    libraryItemDao.findBySource("FOLDER", folderUri)
+                        ?.let { libraryItemDao.setCoverOverride(it.id, null) }
+                }
+            }
+            "CHAPTER" -> {
+                val ch = chapterDao.getByUri(item.sourceKey) ?: return
+                // Single-file books typically share a folder with no other chapters;
+                // clear the parent folder override too so the cover actually disappears.
+                libraryItemDao.findBySource("FOLDER", ch.parentFolderUri)
+                    ?.let { libraryItemDao.setCoverOverride(it.id, null) }
+                if (!ch.album.isNullOrBlank() && !ch.albumArtist.isNullOrBlank()) {
+                    libraryItemDao.findBySource("ALBUM", "${ch.albumArtist}::${ch.album}")
+                        ?.let { libraryItemDao.setCoverOverride(it.id, null) }
+                }
+            }
+        }
     }
 
     /**
