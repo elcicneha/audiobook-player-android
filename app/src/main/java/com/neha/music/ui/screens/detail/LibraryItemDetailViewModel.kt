@@ -117,8 +117,8 @@ class LibraryItemDetailViewModel @Inject constructor(
             libraryItemId = item.id,
             title = album,
             author = authorOrNull,
-            coverPath = null, // palette+initials fallback (see SUMMARY).
-            coverOverrideUri = item.coverOverrideUri,
+            coverPath = libraryRepository.coverPathForLibraryItem(item),
+            coverOverrideUri = libraryRepository.coverOverrideUriForLibraryItem(item),
             paletteSeed = seed,
             chapters = chapters,
             totalDurationMs = chapters.sumOf { it.durationMs },

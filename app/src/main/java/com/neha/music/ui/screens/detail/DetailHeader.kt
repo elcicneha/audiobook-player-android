@@ -37,12 +37,12 @@ fun DetailHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 32.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
     ) {
         BoxWithConstraints {
-            val side = maxWidth.coerceAtMost(320.dp)
+            val side = maxWidth.coerceAtMost(200.dp)
             CoverArt(
                 coverOverrideUri = coverOverrideUri,
                 coverPath = coverPath,
@@ -52,7 +52,7 @@ fun DetailHeader(
                 cornerRadius = 12.dp,
             )
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
