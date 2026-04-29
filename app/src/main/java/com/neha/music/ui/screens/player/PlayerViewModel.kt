@@ -38,11 +38,21 @@ class PlayerViewModel @Inject constructor(
     private val libraryItemDao: LibraryItemDao,
     private val progressDao: ProgressDao,
     private val libraryRepository: LibraryRepository,
-    @Suppress("unused") private val userPrefsRepository: UserPrefsRepository,
+    private val userPrefsRepository: UserPrefsRepository,
 ) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackState> = playbackController.state
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaybackState.EMPTY)
+
+    /** Live skip durations from UserPrefs. Eagerly collected so a Settings change
+     *  reaches the next button press without waiting for a re-collect. */
+    private val skipBackMs: StateFlow<Long> = userPrefsRepository.flow
+        .map { it.skipBackSeconds * 1000L }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 30_000L)
+
+    private val skipForwardMs: StateFlow<Long> = userPrefsRepository.flow
+        .map { it.skipForwardSeconds * 1000L }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 30_000L)
 
     /**
      * The smooth, single source of truth for the slider thumb and elapsed/remaining
@@ -197,13 +207,13 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { playbackController.togglePlayPause() }
     }
 
-    /** Both transport-skip buttons skip 30 seconds. */
+    /** Skip durations come from UserPrefs (Settings → Playback). */
     fun onSkipBack() {
-        viewModelScope.launch { playbackController.seekRelative(-30_000L) }
+        viewModelScope.launch { playbackController.seekRelative(-skipBackMs.value) }
     }
 
     fun onSkipForward() {
-        viewModelScope.launch { playbackController.seekRelative(+30_000L) }
+        viewModelScope.launch { playbackController.seekRelative(+skipForwardMs.value) }
     }
 
     fun onPreviousChapter() {
