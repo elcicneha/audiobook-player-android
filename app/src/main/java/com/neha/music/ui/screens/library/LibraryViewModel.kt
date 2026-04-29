@@ -232,11 +232,15 @@ class LibraryViewModel @Inject constructor(
                 displayAuthor = author,
                 paletteSeed = seed,
             )
-            // If the user is launching the whole folder (no specific chapter requested)
-            // and there's saved progress, resume from there + flag the resume toast.
+            // Resolve resume target:
+            //  - No specific chapter requested → most-recent across the folder.
+            //  - Specific chapter requested → that chapter's saved progress (so tapping
+            //    a single-file chapter row still picks up where the user left off).
             val recent = if (startChapterUri == null) {
                 progressDao.findMostRecentForChapters(chapters.map { it.uri })
-            } else null
+            } else {
+                progressDao.findMostRecentForChapters(listOf(startChapterUri))
+            }
             val resumed = recent != null && recent.positionMs > 0L
             val startUri = startChapterUri
                 ?: recent?.chapterUri
