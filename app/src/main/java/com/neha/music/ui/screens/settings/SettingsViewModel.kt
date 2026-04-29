@@ -4,12 +4,14 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.neha.music.library.ScanOrchestrator
+import com.neha.music.library.ScanState
 import com.neha.music.prefs.UserPrefs
 import com.neha.music.prefs.UserPrefsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -24,6 +26,11 @@ class SettingsViewModel @Inject constructor(
         started = SharingStarted.Eagerly,
         initialValue = UserPrefs(),
     )
+
+    /** True while a scan is in flight — used to disable the Change-folder row. */
+    val isScanning: StateFlow<Boolean> = scanOrchestrator.state
+        .map { it is ScanState.Scanning }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun setSkipBackSeconds(seconds: Int) {
         viewModelScope.launch { userPrefsRepository.setSkipBackSeconds(seconds) }

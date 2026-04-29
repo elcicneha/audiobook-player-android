@@ -1,5 +1,6 @@
 package com.neha.music.ui.screens.library
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,11 +14,13 @@ import com.neha.music.playback.PlaybackController
 import com.neha.music.prefs.LibraryViewMode
 import com.neha.music.prefs.UserPrefsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -33,6 +36,7 @@ enum class MainSection { HOME, LIBRARY }
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val prefs: UserPrefsRepository,
     private val repository: LibraryRepository,
     private val scanOrchestrator: ScanOrchestrator,
@@ -46,6 +50,38 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val scanState: StateFlow<ScanState> = scanOrchestrator.state
+
+    /**
+     * True when [rootTreeUri] is set in DataStore but the app cannot read the tree
+     * anymore — either the SAF persisted grant is gone, or the document tree itself
+     * has become unreadable for some other reason (storage unmounted, root deleted).
+     *
+     * Two-layer check:
+     *  1. Cheap: is the URI still in [contentResolver.persistedUriPermissions]?
+     *  2. Authoritative: does [DocumentFile.fromTreeUri].canRead() return true?
+     *     (Catches cases where the grant lingers but reads actually fail — common
+     *     when the underlying storage volume changed or the root document was
+     *     removed at the OS level.)
+     *
+     * Rechecks on rootTreeUri changes AND on every scanState transition so a
+     * scan-time SecurityException surfaces the banner without needing app resume.
+     */
+    val permissionRevoked: StateFlow<Boolean> = combine(
+        prefs.flow.map { it.rootTreeUri }.distinctUntilChanged(),
+        scanOrchestrator.state,
+    ) { rootUri, _ ->
+        if (rootUri.isNullOrBlank()) return@combine false
+        val held = appContext.contentResolver.persistedUriPermissions
+            .any { it.uri.toString() == rootUri && it.isReadPermission }
+        if (!held) return@combine true
+        // Authoritative probe — DocumentFile.canRead opens a quick query against
+        // the tree URI. Returns false if the underlying tree is gone.
+        runCatching {
+            val tree = androidx.documentfile.provider.DocumentFile
+                .fromTreeUri(appContext, Uri.parse(rootUri))
+            tree?.canRead() != true
+        }.getOrDefault(true)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val pathStack = MutableStateFlow<List<String?>>(listOf(null))
 

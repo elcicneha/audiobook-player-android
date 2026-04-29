@@ -89,6 +89,14 @@ fun PlayerScreen(
             )
         }
     }
+    LaunchedEffect(Unit) {
+        viewModel.playbackErrors.collect {
+            snackbarHostState.showSnackbar(
+                message = "Chapter file unavailable — file may have moved or been deleted",
+                duration = SnackbarDuration.Long,
+            )
+        }
+    }
 
     Scaffold(
         topBar = {

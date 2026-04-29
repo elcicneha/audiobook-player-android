@@ -44,6 +44,10 @@ class PlayerViewModel @Inject constructor(
     val playbackState: StateFlow<PlaybackState> = playbackController.state
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaybackState.EMPTY)
 
+    /** One-shot playback errors (chapter file missing, etc) for the screen Snackbar. */
+    val playbackErrors: kotlinx.coroutines.flow.SharedFlow<com.neha.music.playback.PlaybackErrorEvent> =
+        playbackController.errors
+
     /** Live skip durations from UserPrefs. Eagerly collected so a Settings change
      *  reaches the next button press without waiting for a re-collect. */
     private val skipBackMs: StateFlow<Long> = userPrefsRepository.flow

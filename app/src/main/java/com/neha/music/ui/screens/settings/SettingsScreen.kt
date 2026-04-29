@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,6 +54,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.prefs.collectAsState()
+    val isScanning by viewModel.isScanning.collectAsState()
     val context = LocalContext.current
 
     val treeLauncher = rememberLauncherForActivityResult(
@@ -120,16 +123,22 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             ListItem(
-                modifier = Modifier.clickable { treeLauncher.launch(null) },
+                modifier = Modifier.clickable(enabled = !isScanning) {
+                    treeLauncher.launch(null)
+                },
                 leadingContent = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
                 headlineContent = { Text("Change library folder") },
                 supportingContent = {
                     Text(
-                        text = prefs.rootTreeUri?.let { Uri.parse(it).lastPathSegment ?: it }
-                            ?: "Not set",
+                        text = if (isScanning) "Scanning…"
+                            else prefs.rootTreeUri?.let { Uri.parse(it).lastPathSegment ?: it }
+                                ?: "Not set",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 },
+                trailingContent = if (isScanning) {
+                    { CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) }
+                } else null,
             )
             Spacer(Modifier.height(4.dp))
 

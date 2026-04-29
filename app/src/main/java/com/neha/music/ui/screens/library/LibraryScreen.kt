@@ -81,6 +81,7 @@ fun LibraryScreen(
     val context = LocalContext.current
     val rootTreeUri by viewModel.rootTreeUri.collectAsState()
     val scanState by viewModel.scanState.collectAsState()
+    val permissionRevoked by viewModel.permissionRevoked.collectAsState()
     val tree by viewModel.tree.collectAsState()
     val albums by viewModel.albums.collectAsState()
     val tab by viewModel.tab.collectAsState()
@@ -219,6 +220,21 @@ fun LibraryScreen(
                     heading = "No library yet",
                     body = "Pick the folder where your audiobooks live to get started.",
                     ctaLabel = "Pick library folder",
+                    onCta = { treeLauncher.launch(null) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                return@Column
+            }
+
+            // Edge: SAF permission revoked / tree unreadable. Take over the whole
+            // surface — no rail, no folders, no covers (all of which would be stale
+            // or broken). Just a re-pick CTA, since nothing else is actionable.
+            if (permissionRevoked) {
+                EmptyState(
+                    icon = Icons.Outlined.FolderOpen,
+                    heading = "Library folder is unavailable",
+                    body = "The app can't read the folder you picked. Re-pick to restore your library.",
+                    ctaLabel = "Re-pick library folder",
                     onCta = { treeLauncher.launch(null) },
                     modifier = Modifier.fillMaxSize(),
                 )

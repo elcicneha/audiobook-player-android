@@ -16,8 +16,12 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
@@ -61,6 +65,18 @@ class PlaybackController @Inject constructor(
 
     private val _state = MutableStateFlow(PlaybackState.EMPTY)
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+    /**
+     * One-shot playback errors (chapter file missing/unreadable, etc). The Player.Listener
+     * fires onPlayerError once per failure; we drop the playlist to abort retries and emit
+     * an event for the UI to show a Snackbar.
+     */
+    private val _errors = MutableSharedFlow<PlaybackErrorEvent>(
+        replay = 0,
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val errors: SharedFlow<PlaybackErrorEvent> = _errors.asSharedFlow()
 
     suspend fun connect(): MediaController = connectMutex.withLock {
         controller?.let { return@withLock it }
@@ -362,6 +378,28 @@ class PlaybackController @Inject constructor(
             playbackParameters: androidx.media3.common.PlaybackParameters
         ) { push() }
 
+        /**
+         * Phase 6 edge: chapter file unreadable/missing/permission-revoked. Abort the
+         * playlist (so ExoPlayer doesn't keep retrying) and push a one-shot event for
+         * the UI to surface a Snackbar. Don't crash, don't loop.
+         */
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            scope.launch {
+                val c = controller
+                if (c != null) {
+                    runCatching { c.stop() }
+                    runCatching { c.clearMediaItems() }
+                    _state.value = snapshot(c, isConnected = true)
+                }
+                _errors.tryEmit(
+                    PlaybackErrorEvent.ChapterUnavailable(
+                        message = error.message ?: "Playback error",
+                        errorCode = error.errorCode,
+                    )
+                )
+            }
+        }
+
         private fun push() {
             scope.launch {
                 val c = controller ?: return@launch
@@ -369,4 +407,8 @@ class PlaybackController @Inject constructor(
             }
         }
     }
+}
+
+sealed interface PlaybackErrorEvent {
+    data class ChapterUnavailable(val message: String, val errorCode: Int) : PlaybackErrorEvent
 }
