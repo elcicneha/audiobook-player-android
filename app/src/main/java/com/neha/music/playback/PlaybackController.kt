@@ -89,6 +89,24 @@ class PlaybackController @Inject constructor(
     }
 
     /**
+     * Cold-launch restore (PLY-10): set up the playlist, seek to last position, but do NOT
+     * call play(). User taps the play button to start audio. Mirrors [play] except for the
+     * final c.play() call. playWhenReady is forced false so the controller stays paused.
+     */
+    suspend fun prepareWithoutPlay(
+        items: List<MediaItem>,
+        startIndex: Int = 0,
+        startPositionMs: Long = 0L,
+    ) {
+        val c = connect()
+        withContext(mainDispatcher) {
+            c.playWhenReady = false
+            c.setMediaItems(items, startIndex, startPositionMs)
+            c.prepare()
+        }
+    }
+
+    /**
      * Unified play entry point for Phase 4. Used by:
      *  - Continue Listening card tap (resume saved position)
      *  - DetailScreen Resume CTA (resume saved position)
@@ -123,6 +141,7 @@ class PlaybackController @Inject constructor(
         chapters: List<ChapterEntity>,
         chapterUri: String,
         startPositionMs: Long = 0L,
+        resumedFromProgress: Boolean = false,
     ) {
         if (chapters.isEmpty()) return
 
@@ -132,6 +151,7 @@ class PlaybackController @Inject constructor(
                 sourceType = sourceType,
                 sourceKey = sourceKey,
                 libraryItemId = libraryItemId,
+                resumedFromProgress = resumedFromProgress,
             )
         )
 
@@ -162,6 +182,46 @@ class PlaybackController @Inject constructor(
 
         // 6. Delegate to existing play() — already routes through @MainDispatcher correctly.
         play(items, startIndex, startPositionMs)
+    }
+
+    /**
+     * Cold-launch restore variant of [playFromChapter]: stamps CurrentBook, caches the
+     * chapter URI list, builds MediaItems, then [prepareWithoutPlay]. Does NOT bump
+     * lastPlayedAt and does NOT call play() — the user taps the play button to start.
+     */
+    suspend fun prepareForResume(
+        sourceType: String,
+        sourceKey: String,
+        libraryItemId: Long,
+        chapters: List<ChapterEntity>,
+        chapterUri: String,
+        startPositionMs: Long = 0L,
+    ) {
+        if (chapters.isEmpty()) return
+
+        CurrentBook.set(
+            CurrentBook.SourceContext(
+                sourceType = sourceType,
+                sourceKey = sourceKey,
+                libraryItemId = libraryItemId,
+            )
+        )
+
+        // Persist last-opened book so the next cold launch points at the same place.
+        userPrefsRepository.setLastBookId(libraryItemId)
+
+        activeChapterUris = chapters.map { it.uri }
+
+        val items = chapters.map { c ->
+            MediaItem.Builder()
+                .setMediaId(c.uri)
+                .setUri(Uri.parse(c.uri))
+                .build()
+        }
+
+        val startIndex = chapters.indexOfFirst { it.uri == chapterUri }.coerceAtLeast(0)
+
+        prepareWithoutPlay(items, startIndex, startPositionMs)
     }
 
     suspend fun pause() {
@@ -210,6 +270,37 @@ class PlaybackController @Inject constructor(
         val c = controller ?: return
         withContext(mainDispatcher) {
             if (c.isPlaying) c.pause() else c.play()
+        }
+    }
+
+    /** Jump to the next chapter at position 0. No-op at the last chapter. */
+    suspend fun seekToNextChapter() {
+        val c = controller ?: return
+        withContext(mainDispatcher) {
+            val next = c.currentMediaItemIndex + 1
+            if (next < c.mediaItemCount) {
+                c.seekTo(next, 0L)
+            }
+        }
+    }
+
+    /**
+     * Two-step "previous": first click rewinds the current chapter to position 0;
+     * subsequent click jumps to the previous chapter (also at 0). The threshold is
+     * 1500 ms — anything below counts as "already at the start", so a fast double
+     * tap from the start of a chapter reliably moves backwards one chapter.
+     */
+    suspend fun seekToPreviousChapter() {
+        val c = controller ?: return
+        withContext(mainDispatcher) {
+            val pos = c.currentPosition
+            if (pos > 1_500L) {
+                c.seekTo(c.currentMediaItemIndex, 0L)
+            } else if (c.currentMediaItemIndex > 0) {
+                c.seekTo(c.currentMediaItemIndex - 1, 0L)
+            } else {
+                c.seekTo(c.currentMediaItemIndex, 0L)
+            }
         }
     }
 

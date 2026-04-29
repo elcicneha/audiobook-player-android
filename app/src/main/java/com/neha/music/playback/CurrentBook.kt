@@ -15,6 +15,12 @@ object CurrentBook {
         val sourceType: String,
         val sourceKey: String,
         val libraryItemId: Long,
+        /**
+         * True if this play call resumed from saved progress in continue-listening
+         * (vs. starting fresh from chapter 0 / position 0). PlayerViewModel reads
+         * this once on first connect to decide whether to surface the resume toast.
+         */
+        val resumedFromProgress: Boolean = false,
     )
 
     private val ref = AtomicReference<SourceContext?>(null)
