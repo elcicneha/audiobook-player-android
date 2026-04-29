@@ -379,6 +379,14 @@ class LibraryRepository @Inject constructor(
     suspend fun getFolderDisplayName(folderUri: String): String? =
         folderDao.getByUri(folderUri)?.displayName
 
+    /**
+     * True if [folderUri] is the SAF library root — i.e. its FolderEntity has no
+     * parent folder. Used to short-circuit folder grouping for files that sit
+     * directly at the picked tree, since 'all files at root' is rarely a single book.
+     */
+    suspend fun isRootFolder(folderUri: String): Boolean =
+        folderDao.getByUri(folderUri)?.parentFolderUri == null
+
     suspend fun listFolderChapters(folderUri: String): List<ChapterEntity> =
         chapterDao.listDirectChapters(folderUri)
             .sortedWith(
@@ -512,7 +520,13 @@ class LibraryRepository @Inject constructor(
             while (true) { emit(Unit); kotlinx.coroutines.delay(5_000L) }
         }
         return combine(libraryItemDao.observeAll(), tick) { items, _ ->
-            items.filter { it.lastPlayedAt != null }.take(limit)
+            // Drop stale FOLDER LibraryItems whose key is the SAF root — those were
+            // created before the standalone-file fix and would double up against the
+            // new per-file CHAPTER LibraryItems on the rail.
+            items
+                .filter { it.lastPlayedAt != null }
+                .filter { !(it.sourceType == "FOLDER" && isRootFolder(it.sourceKey)) }
+                .take(limit)
         }
             .distinctUntilChanged { a, b ->
                 a.size == b.size && a.zip(b).all { (x, y) ->
@@ -530,18 +544,34 @@ class LibraryRepository @Inject constructor(
             .map { items ->
                 items.mapNotNull { toRecentItemUi(it) }
                     .sortedByDescending { it.item.lastPlayedAt ?: 0L }
+                    // Dedupe by resume chapter URI so a single-file book that has both
+                    // a CHAPTER LibraryItem (new model) and an ALBUM/FOLDER LibraryItem
+                    // from earlier plays only shows once on the rail. The most recently
+                    // played item wins thanks to the preceding sort.
+                    .distinctBy { it.resumeChapterUri }
             }
             .flowOn(Dispatchers.Default)
     }
 
     private suspend fun toRecentItemUi(item: LibraryItemEntity): RecentItemUi? {
-        val chapters: List<ChapterEntity> = when (item.sourceType) {
-            "FOLDER" -> listFolderChapters(item.sourceKey)
-            "ALBUM" -> {
+        // Stale FOLDER items pointing at the SAF root used to aggregate every loose
+        // file into one phantom book. Project them down to just the saved chapter so
+        // duration / progress make sense for the user.
+        val isRootFolderItem = item.sourceType == "FOLDER" && isRootFolder(item.sourceKey)
+        val chapters: List<ChapterEntity> = when {
+            isRootFolderItem -> {
+                val recent = progressDao.findMostRecentForChapters(
+                    chapterDao.listDirectChapters(item.sourceKey).map { it.uri }
+                )
+                listOfNotNull(recent?.chapterUri?.let { chapterDao.getByUri(it) })
+            }
+            item.sourceType == "FOLDER" -> listFolderChapters(item.sourceKey)
+            item.sourceType == "ALBUM" -> {
                 val parts = item.sourceKey.split("::", limit = 2)
                 if (parts.size != 2) return null
                 listAlbumChapters(parts[0], parts[1])
             }
+            item.sourceType == "CHAPTER" -> listOfNotNull(chapterDao.getByUri(item.sourceKey))
             else -> return null
         }
         if (chapters.isEmpty()) return null

@@ -134,6 +134,8 @@ class PlayerViewModel @Inject constructor(
                     if (parts.size == 2) libraryRepository.listAlbumChapters(parts[0], parts[1])
                     else emptyList()
                 }
+                "CHAPTER" -> libraryRepository.getChapterByUri(ctx.sourceKey)
+                    ?.let { listOf(it) } ?: emptyList()
                 else -> emptyList()
             } else emptyList()
             _currentChapters.value = chapters

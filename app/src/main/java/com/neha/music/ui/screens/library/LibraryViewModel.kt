@@ -213,6 +213,39 @@ class LibraryViewModel @Inject constructor(
      * Plays a folder's direct chapters. Used by the Folders-tab "Play" button and by
      * tap-to-play on a [TreeNode.Chapter] row (which passes [startChapterUri]).
      */
+    /**
+     * Plays a single audio file as its own book — no folder grouping. Used for files
+     * that sit directly at the SAF root, where the "containing folder" is just the
+     * library tree and not a per-book folder.
+     */
+    private suspend fun playStandaloneChapter(
+        chapterUri: String,
+        displayName: String,
+        onPlaybackStarted: () -> Unit,
+    ) {
+        val chapter = repository.getChapterByUri(chapterUri) ?: return
+        val item = repository.getOrCreateLibraryItem(
+            sourceType = "CHAPTER",
+            sourceKey = chapterUri,
+            displayTitle = chapter.title?.takeIf { it.isNotBlank() } ?: displayName,
+            displayAuthor = chapter.albumArtist ?: chapter.artist,
+            paletteSeed = chapterUri.hashCode(),
+        )
+        val recent = progressDao.findMostRecentForChapters(listOf(chapterUri))
+        val resumed = recent != null && recent.positionMs > 0L
+        playbackController.setSpeed(item.playbackSpeed)
+        playbackController.playFromChapter(
+            sourceType = "CHAPTER",
+            sourceKey = chapterUri,
+            libraryItemId = item.id,
+            chapters = listOf(chapter),
+            chapterUri = chapterUri,
+            startPositionMs = if (resumed) recent!!.positionMs else 0L,
+            resumedFromProgress = resumed,
+        )
+        onPlaybackStarted()
+    }
+
     fun playFolder(
         folderUri: String,
         displayName: String,
@@ -220,6 +253,13 @@ class LibraryViewModel @Inject constructor(
         onPlaybackStarted: () -> Unit = {},
     ) {
         viewModelScope.launch {
+            // Files sitting directly at the SAF root aren't a "book" — each is its own.
+            if (repository.isRootFolder(folderUri)) {
+                if (startChapterUri != null) {
+                    playStandaloneChapter(startChapterUri, displayName, onPlaybackStarted)
+                }
+                return@launch
+            }
             val chapters = repository.listFolderChapters(folderUri)
             if (chapters.isEmpty()) return@launch
             val author = chapters.firstOrNull()?.albumArtist
@@ -270,6 +310,11 @@ class LibraryViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             val chapter = repository.getChapterByUri(chapterUri) ?: return@launch
+            // Standalone single-file at the SAF root: don't group with siblings.
+            if (repository.isRootFolder(chapter.parentFolderUri)) {
+                playStandaloneChapter(chapterUri, chapterDisplayName, onPlaybackStarted)
+                return@launch
+            }
             val folderUri = chapter.parentFolderUri
             val folderName = repository.getFolderDisplayName(folderUri)
                 ?: folderUri.substringAfterLast('/').ifEmpty { chapterDisplayName }
@@ -295,14 +340,22 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun resume(item: RecentItemUi, onPlaybackStarted: () -> Unit = {}) {
-        // Tapping the currently-playing card should not seek or restart playback —
-        // just open the Player. Any new playFromChapter call here would reset the
-        // position to whatever the rail last sampled, which lags by up to 5s.
         if (item.isCurrentlyPlaying) {
             onPlaybackStarted()
             return
         }
         viewModelScope.launch {
+            // Stale CL entry from before the standalone-file fix: a FOLDER LibraryItem
+            // keyed to the SAF root grouped all root-level files. Resume just the saved
+            // chapter as its own book instead.
+            if (item.item.sourceType == "FOLDER" && repository.isRootFolder(item.item.sourceKey)) {
+                playStandaloneChapter(
+                    chapterUri = item.resumeChapterUri,
+                    displayName = item.resumeChapterDisplayName,
+                    onPlaybackStarted = onPlaybackStarted,
+                )
+                return@launch
+            }
             val chapters = when (item.item.sourceType) {
                 "FOLDER" -> repository.listFolderChapters(item.item.sourceKey)
                 "ALBUM" -> {
@@ -310,6 +363,7 @@ class LibraryViewModel @Inject constructor(
                     if (parts.size != 2) return@launch
                     repository.listAlbumChapters(parts[0], parts[1])
                 }
+                "CHAPTER" -> listOfNotNull(repository.getChapterByUri(item.item.sourceKey))
                 else -> return@launch
             }
             if (chapters.isEmpty()) return@launch
