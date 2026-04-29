@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -251,6 +252,47 @@ class PlaybackController @Inject constructor(
         val startIndex = chapters.indexOfFirst { it.uri == chapterUri }.coerceAtLeast(0)
 
         prepareWithoutPlay(items, startIndex, startPositionMs)
+    }
+
+    /**
+     * Cold-launch hook: if no live session exists, hydrate one from the top
+     * Continue Listening entry so the mini-player + Player both have something to
+     * render. The session is loaded paused via [prepareForResume] — the user taps
+     * play when they actually want audio. No-op when [CurrentBook] is already set
+     * (service kept alive across an activity restart) or when there's no recent
+     * book to restore.
+     */
+    suspend fun restoreLastSessionIfAny() {
+        if (CurrentBook.get() != null) return
+        val recent = libraryRepository.observeRecentPlayed(limit = 1).first().firstOrNull() ?: return
+        val sourceType = recent.item.sourceType
+        val sourceKey = recent.item.sourceKey
+        val chapters = when (sourceType) {
+            "FOLDER" -> {
+                if (libraryRepository.isRootFolder(sourceKey)) {
+                    listOfNotNull(libraryRepository.getChapterByUri(recent.resumeChapterUri))
+                } else {
+                    libraryRepository.listFolderChapters(sourceKey)
+                }
+            }
+            "ALBUM" -> {
+                val parts = sourceKey.split("::", limit = 2)
+                if (parts.size != 2) return
+                libraryRepository.listAlbumChapters(parts[0], parts[1])
+            }
+            "CHAPTER" -> listOfNotNull(libraryRepository.getChapterByUri(sourceKey))
+            else -> return
+        }
+        if (chapters.isEmpty()) return
+        setSpeed(recent.item.playbackSpeed)
+        prepareForResume(
+            sourceType = sourceType,
+            sourceKey = sourceKey,
+            libraryItemId = recent.item.id,
+            chapters = chapters,
+            chapterUri = recent.resumeChapterUri,
+            startPositionMs = recent.resumePositionMs,
+        )
     }
 
     /**
