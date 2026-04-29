@@ -187,6 +187,58 @@ class PlaybackController @Inject constructor(
         }
     }
 
+    /**
+     * PLY-03: skip-back / skip-forward primitive. Seeks within the current chapter only;
+     * negative deltas clamp at 0 (chapter start). Cross-chapter navigation is via the
+     * chapter sheet, not skip buttons.
+     */
+    suspend fun seekRelative(deltaMs: Long) {
+        val c = controller ?: return
+        withContext(mainDispatcher) {
+            val current = c.currentPosition.coerceAtLeast(0L)
+            val duration = c.duration.coerceAtLeast(0L)
+            val target = (current + deltaMs).coerceIn(
+                0L,
+                if (duration > 0) duration else Long.MAX_VALUE,
+            )
+            c.seekTo(c.currentMediaItemIndex, target.coerceAtLeast(0L))
+        }
+    }
+
+    /** PLY-02: central transport button. */
+    suspend fun togglePlayPause() {
+        val c = controller ?: return
+        withContext(mainDispatcher) {
+            if (c.isPlaying) c.pause() else c.play()
+        }
+    }
+
+    /**
+     * PLY-09: resume-Snackbar "Start over" action. Seeks the current chapter to position 0
+     * without changing fileIndex. If the current fileIndex == 0, this lands at book start
+     * (same call). Does NOT change playWhenReady — paused stays paused, playing stays
+     * playing (CONTEXT lock).
+     */
+    suspend fun seekToChapterStart() {
+        val c = controller ?: return
+        withContext(mainDispatcher) {
+            c.seekTo(c.currentMediaItemIndex, 0L)
+        }
+    }
+
+    /**
+     * PLY-01 real-time scrubber: snapshot accessor for the current playback position.
+     * The `state` StateFlow only emits on position discontinuity (seeks), NOT continuously
+     * during normal playback — so the scrubber/elapsed/remaining labels would freeze
+     * between user actions. PlayerViewModel polls this method every 250ms while
+     * isPlaying == true to drive a smooth UI tick (RESEARCH OQ-3 / Don't Hand-Roll row).
+     * Returns 0L if the controller is not connected (silent fallback, never throws).
+     */
+    suspend fun currentPositionMs(): Long {
+        val c = controller ?: return 0L
+        return withContext(mainDispatcher) { c.currentPosition.coerceAtLeast(0L) }
+    }
+
     fun release() {
         controller?.release()
         controller = null
