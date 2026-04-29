@@ -404,24 +404,24 @@ private fun FoldersTabContent(
     onChapterClick: (TreeNode.Chapter) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (canUp) {
+        // At the SAF root we render no breadcrumb; once the user descends, show an Up
+        // affordance + the current folder URI for orientation.
+        if (canUp) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 TextButton(onClick = onUp) { Text("< Up") }
-            } else {
-                Text("(root)", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = currentFolder ?: "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = currentFolder ?: "(SAF root)",
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            HorizontalDivider()
         }
-        HorizontalDivider()
 
         if (tree.isEmpty()) {
             EmptyState(
