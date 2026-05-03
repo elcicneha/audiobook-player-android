@@ -13,20 +13,21 @@ class UserPrefsRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>
 ) {
     val flow: Flow<UserPrefs> = dataStore.data.map { prefs ->
+        val d = UserPrefs.DEFAULT
         UserPrefs(
-            skipBackSeconds = prefs[UserPrefsKeys.SKIP_BACK_SECONDS] ?: 30,
-            skipForwardSeconds = prefs[UserPrefsKeys.SKIP_FORWARD_SECONDS] ?: 30,
+            skipBackSeconds = prefs[UserPrefsKeys.SKIP_BACK_SECONDS] ?: d.skipBackSeconds,
+            skipForwardSeconds = prefs[UserPrefsKeys.SKIP_FORWARD_SECONDS] ?: d.skipForwardSeconds,
             lastBookId = prefs[UserPrefsKeys.LAST_BOOK_ID],
             rootTreeUri = prefs[UserPrefsKeys.ROOT_TREE_URI],
             libraryViewMode = prefs[UserPrefsKeys.LIBRARY_VIEW_MODE]
                 ?.let { runCatching { LibraryViewMode.valueOf(it) }.getOrNull() }
-                ?: LibraryViewMode.GRID,
+                ?: d.libraryViewMode,
             folderPathStack = prefs[UserPrefsKeys.FOLDER_PATH_STACK]
                 ?.split('\n')
                 ?.map { if (it.isEmpty()) null else it }
                 ?.takeIf { it.isNotEmpty() }
-                ?: listOf(null),
-            smartRewindEnabled = prefs[UserPrefsKeys.SMART_REWIND_ENABLED] ?: true,
+                ?: d.folderPathStack,
+            smartRewindEnabled = prefs[UserPrefsKeys.SMART_REWIND_ENABLED] ?: d.smartRewindEnabled,
         )
     }
 
