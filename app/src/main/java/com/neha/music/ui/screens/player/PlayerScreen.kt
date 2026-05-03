@@ -23,12 +23,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Forward
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.material.icons.rounded.Forward5
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Replay30
 import androidx.compose.material.icons.rounded.Replay5
@@ -510,19 +512,18 @@ private fun SkipSecondsButton(forward: Boolean, seconds: Int, onClick: () -> Uni
     }
 }
 
-// Material Icons does not ship Replay60/Forward60 — fall back to the 30s glyph
-// for the 60s preset; the seek action still uses the configured value, only the
-// number drawn on the icon is approximate.
 private fun replayIconForSeconds(seconds: Int): ImageVector = when (seconds) {
     5 -> Icons.Rounded.Replay5
     10 -> Icons.Rounded.Replay10
-    else -> Icons.Rounded.Replay30
+    30 -> Icons.Rounded.Replay30
+    else -> Icons.Rounded.Replay
 }
 
 private fun forwardIconForSeconds(seconds: Int): ImageVector = when (seconds) {
     5 -> Icons.Rounded.Forward5
     10 -> Icons.Rounded.Forward10
-    else -> Icons.Rounded.Forward30
+    30 -> Icons.Rounded.Forward30
+    else -> Icons.Rounded.Forward
 }
 
 @Composable

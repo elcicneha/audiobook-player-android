@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Replay30
+import androidx.compose.material.icons.rounded.Replay5
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,6 +51,7 @@ fun MiniPlayer(
     val cleanTitle = title.stripAudioExtension()
     val coverPath by viewModel.coverPath.collectAsState()
     val coverOverrideUri by viewModel.coverOverrideUri.collectAsState()
+    val skipBackSeconds by viewModel.skipBackSeconds.collectAsState()
     val paletteSeed by viewModel.paletteSeed.collectAsState()
     val positionMs by viewModel.positionMs.collectAsState()
 
@@ -96,7 +100,7 @@ fun MiniPlayer(
                 }
                 IconButton(onClick = viewModel::onSkipBack) {
                     Icon(
-                        imageVector = Icons.Rounded.Replay30,
+                        imageVector = replayIconForSeconds(skipBackSeconds),
                         contentDescription = "Skip back",
                     )
                 }
@@ -123,6 +127,13 @@ fun MiniPlayer(
  * "4m" when ≥ 1m, and "<1m" under a minute. Coarser than the full Player's
  * h:mm:ss format — the mini bar only needs an at-a-glance read.
  */
+private fun replayIconForSeconds(seconds: Int) = when (seconds) {
+    5 -> Icons.Rounded.Replay5
+    10 -> Icons.Rounded.Replay10
+    30 -> Icons.Rounded.Replay30
+    else -> Icons.Rounded.Replay
+}
+
 private fun formatRemainingHm(ms: Long): String {
     val totalMin = (ms / 60_000L).coerceAtLeast(0L)
     if (totalMin == 0L) return "<1m"

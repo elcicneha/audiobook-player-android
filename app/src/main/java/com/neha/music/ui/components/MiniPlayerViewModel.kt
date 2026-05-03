@@ -7,6 +7,7 @@ import com.neha.music.library.LibraryRepository
 import com.neha.music.playback.CurrentBook
 import com.neha.music.playback.PlaybackController
 import com.neha.music.playback.PlaybackState
+import com.neha.music.prefs.UserPrefs
 import com.neha.music.prefs.UserPrefsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -37,9 +38,13 @@ class MiniPlayerViewModel @Inject constructor(
     userPrefsRepository: UserPrefsRepository,
 ) : ViewModel() {
 
-    private val skipBackMs: StateFlow<Long> = userPrefsRepository.flow
-        .map { it.skipBackSeconds * 1000L }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 30_000L)
+    val skipBackSeconds: StateFlow<Int> = userPrefsRepository.flow
+        .map { it.skipBackSeconds }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserPrefs.DEFAULT.skipBackSeconds)
+
+    private val skipBackMs: StateFlow<Long> = skipBackSeconds
+        .map { it * 1000L }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserPrefs.DEFAULT.skipBackSeconds * 1000L)
 
     val playbackState: StateFlow<PlaybackState> = playbackController.state
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaybackState.EMPTY)
