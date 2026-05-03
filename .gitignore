@@ -30,3 +30,5 @@ captures/
 # Claude Code workspace state
 .claude/
 .planning/
+
+IMPROVEMENT_PLAN.md
