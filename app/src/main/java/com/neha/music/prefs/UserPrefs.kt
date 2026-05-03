@@ -14,6 +14,7 @@ data class UserPrefs(
      * reopening the app puts the user back at the same folder.
      */
     val folderPathStack: List<String?> = listOf(null),
+    val smartRewindEnabled: Boolean = true,
 ) {
     companion object {
         val DEFAULT = UserPrefs()

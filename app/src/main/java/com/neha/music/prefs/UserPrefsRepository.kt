@@ -25,7 +25,8 @@ class UserPrefsRepository @Inject constructor(
                 ?.split('\n')
                 ?.map { if (it.isEmpty()) null else it }
                 ?.takeIf { it.isNotEmpty() }
-                ?: listOf(null)
+                ?: listOf(null),
+            smartRewindEnabled = prefs[UserPrefsKeys.SMART_REWIND_ENABLED] ?: true,
         )
     }
 
@@ -64,5 +65,9 @@ class UserPrefsRepository @Inject constructor(
             if (uri == null) prefs.remove(UserPrefsKeys.ROOT_TREE_URI)
             else prefs[UserPrefsKeys.ROOT_TREE_URI] = uri
         }
+    }
+
+    suspend fun setSmartRewindEnabled(enabled: Boolean) {
+        dataStore.edit { it[UserPrefsKeys.SMART_REWIND_ENABLED] = enabled }
     }
 }

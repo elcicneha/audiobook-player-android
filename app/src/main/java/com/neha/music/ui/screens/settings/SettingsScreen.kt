@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -110,6 +112,17 @@ fun SettingsScreen(
                 leadingIcon = Icons.Rounded.FastForward,
                 seconds = prefs.skipForwardSeconds,
                 onSecondsChange = viewModel::setSkipForwardSeconds,
+            )
+            ListItem(
+                leadingContent = { Icon(Icons.Rounded.History, contentDescription = null) },
+                headlineContent = { Text("Smart resume rewind") },
+                supportingContent = { Text("Rewind a few seconds when you resume") },
+                trailingContent = {
+                    Switch(
+                        checked = prefs.smartRewindEnabled,
+                        onCheckedChange = viewModel::setSmartRewindEnabled,
+                    )
+                },
             )
             Spacer(Modifier.height(4.dp))
 

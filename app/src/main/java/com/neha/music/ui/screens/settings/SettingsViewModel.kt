@@ -40,6 +40,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { userPrefsRepository.setSkipForwardSeconds(seconds) }
     }
 
+    fun setSmartRewindEnabled(enabled: Boolean) {
+        viewModelScope.launch { userPrefsRepository.setSmartRewindEnabled(enabled) }
+    }
+
     /**
      * Persist the new SAF tree URI and trigger a rescan. Progress preservation across
      * the swap is handled transparently by ScanOrchestrator's pre-prune rekey path

@@ -72,6 +72,15 @@ class PlaybackController @Inject constructor(
     @Volatile
     private var activeChapterUris: List<String> = emptyList()
 
+    /**
+     * Wall-clock timestamp (ms) recorded when the user pauses. Used by the smart-rewind
+     * feature (P14) to compute how long the user was away and rewind accordingly on resume.
+     * Null means there was no user-initiated pause (e.g. cold-launch restore, or fresh
+     * playback via playFromChapter) — in those cases no rewind is applied.
+     */
+    @Volatile
+    private var pauseStartMs: Long? = null
+
     private val _state = MutableStateFlow(PlaybackState.EMPTY)
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
@@ -210,6 +219,10 @@ class PlaybackController @Inject constructor(
         val startIndex = chapters.indexOfFirst { it.uri == chapterUri }.coerceAtLeast(0)
 
         // 6. Delegate to existing play() — already routes through @MainDispatcher correctly.
+        //    Reset pauseStartMs so the first resume() from this fresh playlist does not
+        //    apply smart rewind (the user just navigated to a new chapter, not returning
+        //    from a pause of the same content).
+        pauseStartMs = null
         play(items, startIndex, startPositionMs)
     }
 
@@ -338,12 +351,43 @@ class PlaybackController @Inject constructor(
 
     suspend fun pause() {
         val c = controller ?: return
+        pauseStartMs = System.currentTimeMillis()
         withContext(mainDispatcher) { c.pause() }
     }
 
     suspend fun resume() {
         val c = controller ?: return
+        applySmartRewindIfNeeded(c)
+        pauseStartMs = null
         withContext(mainDispatcher) { c.play() }
+    }
+
+    /**
+     * P14 — Tiered smart rewind on resume. Rewinds by an amount proportional to how long
+     * the user was paused, so they catch the last word/sentence/thought they heard:
+     *   < 5s pause  → rewind 1s  (lost the last word)
+     *   5–20s pause → rewind 3s  (lost the last sentence)
+     *   20s+ pause  → rewind 6s  (lost the thought)
+     *
+     * No-ops if [pauseStartMs] is null (fresh playlist, cold-launch restore, etc.) or if
+     * smart rewind is disabled in settings.
+     */
+    private suspend fun applySmartRewindIfNeeded(c: MediaController) {
+        val startMs = pauseStartMs ?: return
+        val prefs = userPrefsRepository.flow.first()
+        if (!prefs.smartRewindEnabled) return
+        val pausedForMs = System.currentTimeMillis() - startMs
+        val rewindMs = when {
+            pausedForMs < 5_000L -> 1_000L
+            pausedForMs < 20_000L -> 3_000L
+            else -> 6_000L
+        }
+        if (rewindMs > 0L) {
+            withContext(mainDispatcher) {
+                val current = c.currentPosition.coerceAtLeast(0L)
+                c.seekTo(c.currentMediaItemIndex, (current - rewindMs).coerceAtLeast(0L))
+            }
+        }
     }
 
     /** PLY-11: cross-file seeking via (fileIndex, positionMs). */
@@ -380,8 +424,14 @@ class PlaybackController @Inject constructor(
     /** PLY-02: central transport button. */
     suspend fun togglePlayPause() {
         val c = controller ?: return
-        withContext(mainDispatcher) {
-            if (c.isPlaying) c.pause() else c.play()
+        val isPlaying = withContext(mainDispatcher) { c.isPlaying }
+        if (isPlaying) {
+            pauseStartMs = System.currentTimeMillis()
+            withContext(mainDispatcher) { c.pause() }
+        } else {
+            applySmartRewindIfNeeded(c)
+            pauseStartMs = null
+            withContext(mainDispatcher) { c.play() }
         }
     }
 
