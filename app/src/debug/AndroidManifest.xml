@@ -8,7 +8,7 @@
 
         <!--
             Phase 2 smoke harness. Debug variant only. Exported so adb shell am start
-            can launch it directly: am start -n com.neha.music/.debug.PlaybackSmokeActivity
+            can launch it directly: am start -n com.nehagupta.audiobook/.debug.PlaybackSmokeActivity
         -->
         <activity
             android:name=".debug.PlaybackSmokeActivity"

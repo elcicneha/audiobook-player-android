@@ -12,7 +12,7 @@ provides:
   - CurrentBook (object, AtomicLong) — process-singleton bookId holder
   - PlaybackService onCreate/onDestroy/onTaskRemoved progress wiring
 affects:
-  - app/src/main/java/com/neha/music/playback/PlaybackService.kt
+  - app/src/main/java/com/nehagupta/audiobook/playback/PlaybackService.kt
 tech-stack:
   added: []
   patterns:
@@ -21,10 +21,10 @@ tech-stack:
     - withContext(Dispatchers.Main) to sample player state, @IoDispatcher for DAO
 key-files:
   created:
-    - app/src/main/java/com/neha/music/playback/CurrentBook.kt
-    - app/src/main/java/com/neha/music/playback/ProgressWriter.kt
+    - app/src/main/java/com/nehagupta/audiobook/playback/CurrentBook.kt
+    - app/src/main/java/com/nehagupta/audiobook/playback/ProgressWriter.kt
   modified:
-    - app/src/main/java/com/neha/music/playback/PlaybackService.kt
+    - app/src/main/java/com/nehagupta/audiobook/playback/PlaybackService.kt
 decisions:
   - 5s ticker chosen over event-only writes — bounds Force-Stop loss to ~5s, well inside PLY-08's 10s SLA
   - runBlocking in onDestroy is intentional — single SQLite upsert (~<50ms), no second chance for PLY-08
@@ -90,7 +90,7 @@ One non-blocking compiler warning surfaced (Kotlin 2.3 future-compat advisory on
 - **Found during:** Task 2
 - **Issue:** The plan's literal source declared `val fileIndex: Int` and `val positionMs: Long` outside a `withContext` block then assigned to them inside. Kotlin's `val` cannot be assigned in a separate statement after declaration without an initializer; this would not compile.
 - **Fix:** Replaced with `withContext(Dispatchers.Main) { p.currentMediaItemIndex to p.currentPosition.coerceAtLeast(0L) }` returning a `Pair`, then `val (fileIndex, positionMs) = sample` destructure. Same semantics, compiles cleanly. Applied to both `writeOnce()` and `flush()`.
-- **Files modified:** app/src/main/java/com/neha/music/playback/ProgressWriter.kt
+- **Files modified:** app/src/main/java/com/nehagupta/audiobook/playback/ProgressWriter.kt
 - **Commit:** ec750f5
 
 **2. [Rule 2 - Missing import] Added explicit `import kotlinx.coroutines.withContext`**
@@ -121,15 +121,15 @@ Per plan acceptance criterion 5, end-to-end DB-after-kill verification will be p
 1. `adb install --user 0 -r app/build/outputs/apk/debug/app-debug.apk`
 2. Launch 02-04 smoke harness, play an mp3 30+ seconds, then pause
 3. Wait 6 seconds (one ticker interval + margin)
-4. `adb shell am force-stop com.neha.music`
-5. `adb shell "run-as com.neha.music sqlite3 /data/data/com.neha.music/databases/music.db 'SELECT bookId,fileIndex,positionMs,updatedAt FROM progress;'"`
+4. `adb shell am force-stop com.nehagupta.audiobook`
+5. `adb shell "run-as com.nehagupta.audiobook sqlite3 /data/data/com.nehagupta.audiobook/databases/music.db 'SELECT bookId,fileIndex,positionMs,updatedAt FROM progress;'"`
 6. Expect a row with `positionMs` within ±5000ms of paused position. Record the row in 02-04 SUMMARY.
 
 ## Self-Check: PASSED
 
-- FOUND: app/src/main/java/com/neha/music/playback/CurrentBook.kt
-- FOUND: app/src/main/java/com/neha/music/playback/ProgressWriter.kt
-- FOUND: app/src/main/java/com/neha/music/playback/PlaybackService.kt (modified)
+- FOUND: app/src/main/java/com/nehagupta/audiobook/playback/CurrentBook.kt
+- FOUND: app/src/main/java/com/nehagupta/audiobook/playback/ProgressWriter.kt
+- FOUND: app/src/main/java/com/nehagupta/audiobook/playback/PlaybackService.kt (modified)
 - FOUND: 761dce4 (CurrentBook)
 - FOUND: ec750f5 (ProgressWriter)
 - FOUND: 7c1f976 (PlaybackService wiring)

@@ -106,12 +106,12 @@ Player UI itself is Phase 5 — Phase 4 navigates to the Player route after star
 - `.planning/phases/03-library-scanner/03-03-metadata-extractor-SUMMARY.md` — `CoverCache` and embedded-art pipeline reused for grid covers.
 
 ### Existing source files Phase 4 modifies / extends
-- `app/src/main/java/com/neha/music/ui/screens/library/LibraryScreen.kt` — current debug stub; replaced/refactored.
-- `app/src/main/java/com/neha/music/ui/screens/library/LibraryViewModel.kt` — extends with carousel state + view-mode flow.
-- `app/src/main/java/com/neha/music/ui/nav/Routes.kt` and `MusicNavHost.kt` — add DetailScreen route.
-- `app/src/main/java/com/neha/music/prefs/UserPrefsKeys.kt` and `UserPrefsRepository.kt` — add view-mode key.
-- `app/src/main/java/com/neha/music/playback/PlaybackController.kt` — needs `playFromChapter(chapterUri, startPositionMs?)` (or equivalent) for the unified play code path.
-- `app/src/main/java/com/neha/music/data/dao/ProgressDao.kt` and `LibraryItemDao` (or equivalent) — query for "most recent N LibraryItems with progress" feeding the carousel.
+- `app/src/main/java/com/nehagupta/audiobook/ui/screens/library/LibraryScreen.kt` — current debug stub; replaced/refactored.
+- `app/src/main/java/com/nehagupta/audiobook/ui/screens/library/LibraryViewModel.kt` — extends with carousel state + view-mode flow.
+- `app/src/main/java/com/nehagupta/audiobook/ui/nav/Routes.kt` and `MusicNavHost.kt` — add DetailScreen route.
+- `app/src/main/java/com/nehagupta/audiobook/prefs/UserPrefsKeys.kt` and `UserPrefsRepository.kt` — add view-mode key.
+- `app/src/main/java/com/nehagupta/audiobook/playback/PlaybackController.kt` — needs `playFromChapter(chapterUri, startPositionMs?)` (or equivalent) for the unified play code path.
+- `app/src/main/java/com/nehagupta/audiobook/data/dao/ProgressDao.kt` and `LibraryItemDao` (or equivalent) — query for "most recent N LibraryItems with progress" feeding the carousel.
 
 ### Android API references
 - Coil 3.4.0 `AsyncImage` — already wired in LibraryScreen for both file paths and gallery URIs.

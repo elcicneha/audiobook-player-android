@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "com.neha.music"
+    namespace = "com.nehagupta.audiobook"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.neha.music"
+        applicationId = "com.nehagupta.audiobook"
         minSdk = 24
         targetSdk = 36
         versionCode = 1

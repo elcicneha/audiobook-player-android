@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Local audiobook + music player for Android. Single Kotlin/Jetpack Compose app, single module (`:app`).
 
-App ID / package: `com.neha.music`. Display name: "Music". Version `0.1.0` (versionCode 1).
+App ID / package: `com.nehagupta.audiobook`. Display name: "Audiobook". Version `0.1.0` (versionCode 1).
 
 Milestone v1.0 is **complete and shipped on-device** as of 2026-04-29 (see [.planning/STATE.md](.planning/STATE.md)). The app has a working SAF-rooted library scanner, Room v4 persistence, Media3 foreground playback service with system media controls, dual library views (Folders / Albums), Continue Listening rail, Player + Detail screens, and configurable settings. No tests yet. No CI.
 
@@ -40,12 +40,26 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 | Build debug APK | `./gradlew assembleDebug` |
 | Install to connected device (see Samsung note below) | `adb install --user 0 -r app/build/outputs/apk/debug/app-debug.apk` |
 | Build + install in one step | `./gradlew installDebug` (then clean clone — see below) |
-| Launch app | `adb shell am start -n com.neha.music/.MainActivity` |
-| Logs | `adb logcat --pid=$(adb shell pidof -s com.neha.music)` |
+| Launch app | `adb shell am start -n com.nehagupta.audiobook/.MainActivity` |
+| Logs | `adb logcat --pid=$(adb shell pidof -s com.nehagupta.audiobook)` |
 | List connected devices | `adb devices` |
 | Clean | `./gradlew clean` |
 
 APK output: `app/build/outputs/apk/debug/app-debug.apk` (~11 MB).
+
+### Standard verify-on-device command
+
+After **every** code change, run this exact pipeline to confirm the change works on the test device:
+
+```sh
+./gradlew assembleDebug && \
+  adb install --user 0 -r app/build/outputs/apk/debug/app-debug.apk && \
+  adb shell am start -n com.nehagupta.audiobook/.MainActivity
+```
+
+This is the canonical build → install → launch loop for this project. Do not skip the install/launch step — type-checking verifies code correctness, not feature correctness, and there is no IDE preview here. If you only ran `assembleDebug`, the change has not been verified.
+
+If a stale install of the old package id lingers, uninstall it first: `adb uninstall --user 0 com.neha.music`. If a Hilt-related compile error like `Could not find class file for 'com.…'` appears after a refactor that moved/renamed classes, run `./gradlew clean assembleDebug` once to flush stale Hilt aggregation caches.
 
 ## Samsung Dual App: install must target user 0
 
@@ -58,10 +72,14 @@ adb install --user 0 -r app/build/outputs/apk/debug/app-debug.apk
 
 To clean a clone after the fact:
 ```sh
-adb shell pm uninstall --user 95 com.neha.music
+adb shell pm uninstall --user 95 com.nehagupta.audiobook
 ```
 
-To inspect: `adb shell dumpsys package com.neha.music | grep "User [0-9]"`.
+To inspect: `adb shell dumpsys package com.nehagupta.audiobook | grep "User [0-9]"`.
+
+## Code search
+
+ALWAYS use `semble search "<query>" <path>` for codebase searches in this repo. Use `semble find-related <file> <line>` to discover related code. Never use grep or ripgrep — not even for exhaustive literal matches. Rely on semble alone. The `semble-search` agent (`.claude/agents/semble-search.md`) is the configured search tool.
 
 ## Workflow notes
 
@@ -73,11 +91,11 @@ To inspect: `adb shell dumpsys package com.neha.music | grep "User [0-9]"`.
 
 ## Code map
 
-Single Gradle module `:app`, package root `com.neha.music`. Entry points:
+Single Gradle module `:app`, package root `com.nehagupta.audiobook`. Entry points:
 
-- [MusicApp.kt](app/src/main/java/com/neha/music/MusicApp.kt) — `@HiltAndroidApp`. `onCreate` triggers `ScanOrchestrator.startScanIfConfigured()` so a previously-picked SAF root is rescanned on every cold launch.
-- [MainActivity.kt](app/src/main/java/com/neha/music/MainActivity.kt) — `@AndroidEntryPoint`, edge-to-edge Compose host that mounts `MusicNavHost`. On fresh entry (`savedInstanceState == null`) calls `PlaybackController.restoreLastSessionIfAny()` so a cold launch hydrates a paused session from the top Continue Listening entry — the mini-player + Player both render the last book on app open, but audio waits for the user to tap play. No-op when the service kept a session alive across activity restart.
-- [playback/PlaybackService.kt](app/src/main/java/com/neha/music/playback/PlaybackService.kt) — `MediaSessionService` (`@AndroidEntryPoint`), declared with `foregroundServiceType="mediaPlayback"` and intent-filter `androidx.media3.session.MediaSessionService` in [AndroidManifest.xml](app/src/main/AndroidManifest.xml). Owns the single injected `ExoPlayer`. The session is built on a `ChaptersAlwaysAvailablePlayer` ForwardingPlayer wrapper that always reports `COMMAND_SEEK_TO_PREVIOUS/NEXT_MEDIA_ITEM` available so the chapter buttons stay rendered on single-file books — without it, the OEM media widget hides any SECONDARY-slot button whose underlying player command is unavailable. Underlying seeks fall back to `seekTo(0)` for prev / silent no-op for next when there is no adjacent item. The custom layout has five `CommandButton`s — prev_chapter (SLOT_BACK_SECONDARY, player command), skip_back (SLOT_BACK, custom session command), play/pause (SLOT_CENTRAL, framework default), skip_fwd (SLOT_FORWARD, session command), next_chapter (SLOT_FORWARD_SECONDARY, player command) — with the numbered `ICON_SKIP_BACK_{5,10,15,30}` / `ICON_SKIP_FORWARD_*` glyphs picked from the user's skip-duration pref (60s falls back to the 30 glyph — Media3 notification icons have no numberless variant). The layout is rebuilt and re-applied via `setCustomLayout(...)` whenever `UserPrefsRepository.flow` emits a new pair. `OrderedNotificationProvider` subclasses `DefaultMediaNotificationProvider` and overrides `getMediaButtons` to emit all five buttons in the notification action list — the stock provider only emits BACK/CENTRAL/FORWARD when those slots are filled, so the SECONDARY-slot chapter buttons would otherwise be dropped. The notification persists while paused (SYS-02). The notification channel is pre-created with `setBypassDnd(true)` and `lockscreenVisibility=PUBLIC` so the player can stay visible/interactive while DND is on — bypassDnd only takes effect once the user separately grants notification-policy access. **Limitations we accept**: the OEM media widget on Samsung One UI lays the row out as `[skip_back, prev_chapter, play, next_chapter, skip_fwd]` rather than the in-app `[prev, skip_back, play, skip_fwd, next]` order; and `setEnabled(false)` on a CommandButton causes `getCustomLayoutFromMediaButtonPreferences` to filter the button out entirely (not gray it), so the next-chapter button cannot be shown visually disabled when there is no adjacent chapter — taps just no-op via the wrapper. `onTaskRemoved` keeps the service alive while media is loaded and fires a non-blocking `ProgressWriter.writeOnce()` to bound progress loss on OEMs that skip `onDestroy`. `onDestroy` synchronously flushes ProgressWriter before releasing the player.
+- [MusicApp.kt](app/src/main/java/com/nehagupta/audiobook/MusicApp.kt) — `@HiltAndroidApp`. `onCreate` triggers `ScanOrchestrator.startScanIfConfigured()` so a previously-picked SAF root is rescanned on every cold launch.
+- [MainActivity.kt](app/src/main/java/com/nehagupta/audiobook/MainActivity.kt) — `@AndroidEntryPoint`, edge-to-edge Compose host that mounts `MusicNavHost`. On fresh entry (`savedInstanceState == null`) calls `PlaybackController.restoreLastSessionIfAny()` so a cold launch hydrates a paused session from the top Continue Listening entry — the mini-player + Player both render the last book on app open, but audio waits for the user to tap play. No-op when the service kept a session alive across activity restart.
+- [playback/PlaybackService.kt](app/src/main/java/com/nehagupta/audiobook/playback/PlaybackService.kt) — `MediaSessionService` (`@AndroidEntryPoint`), declared with `foregroundServiceType="mediaPlayback"` and intent-filter `androidx.media3.session.MediaSessionService` in [AndroidManifest.xml](app/src/main/AndroidManifest.xml). Owns the single injected `ExoPlayer`. The session is built on a `ChaptersAlwaysAvailablePlayer` ForwardingPlayer wrapper that always reports `COMMAND_SEEK_TO_PREVIOUS/NEXT_MEDIA_ITEM` available so the chapter buttons stay rendered on single-file books — without it, the OEM media widget hides any SECONDARY-slot button whose underlying player command is unavailable. Underlying seeks fall back to `seekTo(0)` for prev / silent no-op for next when there is no adjacent item. The custom layout has five `CommandButton`s — prev_chapter (SLOT_BACK_SECONDARY, player command), skip_back (SLOT_BACK, custom session command), play/pause (SLOT_CENTRAL, framework default), skip_fwd (SLOT_FORWARD, session command), next_chapter (SLOT_FORWARD_SECONDARY, player command) — with the numbered `ICON_SKIP_BACK_{5,10,15,30}` / `ICON_SKIP_FORWARD_*` glyphs picked from the user's skip-duration pref (60s falls back to the 30 glyph — Media3 notification icons have no numberless variant). The layout is rebuilt and re-applied via `setCustomLayout(...)` whenever `UserPrefsRepository.flow` emits a new pair. `OrderedNotificationProvider` subclasses `DefaultMediaNotificationProvider` and overrides `getMediaButtons` to emit all five buttons in the notification action list — the stock provider only emits BACK/CENTRAL/FORWARD when those slots are filled, so the SECONDARY-slot chapter buttons would otherwise be dropped. The notification persists while paused (SYS-02). The notification channel is pre-created with `setBypassDnd(true)` and `lockscreenVisibility=PUBLIC` so the player can stay visible/interactive while DND is on — bypassDnd only takes effect once the user separately grants notification-policy access. **Limitations we accept**: the OEM media widget on Samsung One UI lays the row out as `[skip_back, prev_chapter, play, next_chapter, skip_fwd]` rather than the in-app `[prev, skip_back, play, skip_fwd, next]` order; and `setEnabled(false)` on a CommandButton causes `getCustomLayoutFromMediaButtonPreferences` to filter the button out entirely (not gray it), so the next-chapter button cannot be shown visually disabled when there is no adjacent chapter — taps just no-op via the wrapper. `onTaskRemoved` keeps the service alive while media is loaded and fires a non-blocking `ProgressWriter.writeOnce()` to bound progress loss on OEMs that skip `onDestroy`. `onDestroy` synchronously flushes ProgressWriter before releasing the player.
 
 ### Packages
 
@@ -112,7 +130,7 @@ Chapter-centric — there is no `bookId` foreign key. The `library_items` row is
 - **`folders`** — `(folderUri PK, parentFolderUri, displayName, hasDirectAudio)`. `hasDirectAudio` is set by `fixupHasDirectAudio()` at scan completion and gates the Play-folder button.
 - **`progress`** — `(chapterUri PK, positionMs, lastSourceType, lastSourceKey, updatedAt)`. Single source of truth for resume position. `LibraryRepository.rekeyOrphanedProgress` is invoked before deleting orphan chapter rows so progress survives a SAF root swap when album metadata still matches (LIB-03).
 
-Migrations live in [AppDatabase.kt](app/src/main/java/com/neha/music/data/db/AppDatabase.kt) and `MIGRATION_2_3` performs a sanctioned data wipe (chapter-centric reshape — no real users at the time).
+Migrations live in [AppDatabase.kt](app/src/main/java/com/nehagupta/audiobook/data/db/AppDatabase.kt) and `MIGRATION_2_3` performs a sanctioned data wipe (chapter-centric reshape — no real users at the time).
 
 ### Playback control flow
 
